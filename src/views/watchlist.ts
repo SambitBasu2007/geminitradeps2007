@@ -2,6 +2,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import type { RankedStock, Ranking } from "../../shared/types.js";
 import { istDate } from "../../lib/time.js";
 import { apiFetch, type RescanResponse, type StatusResponse } from "../api.js";
+import { invalidateCache } from "../cache.js";
 import { downloadCsv, rankingCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { shortDate, timeIst } from "../fmt.js";
@@ -167,6 +168,7 @@ export function renderWatchlist(
             return;
           }
           pinned = change.pinned;
+          invalidateCache(`settings:${userId}`);
           pinMessage.textContent = "Pins saved.";
           paintRows();
         })
@@ -210,6 +212,7 @@ export function renderWatchlist(
         ranking = response.ranking;
         rescanLeft = response.quota.rescanLeft;
         liveAt = response.scannedAt;
+        invalidateCache("api:status:");
         paintSource();
         paintRows();
         paintRescanButton(false);
@@ -317,6 +320,7 @@ export function renderWatchlist(
                 return;
               }
               symbols = symbols.filter((item) => item.symbol !== row.symbol);
+              invalidateCache("watchlist");
               paintManage();
             })
             .catch(() => {
@@ -370,6 +374,7 @@ export function renderWatchlist(
             return;
           }
           symbols = [...symbols, { symbol: value, position }].sort((a, b) => a.position - b.position);
+          invalidateCache("watchlist");
           addInput.value = "";
           paintManage();
         })

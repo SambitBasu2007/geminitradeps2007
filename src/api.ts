@@ -1,4 +1,5 @@
 import { supabase } from "./supabase.js";
+import { cached } from "./cache.js";
 
 /** A failed API call, carrying the server's message and HTTP status. */
 class ApiError extends Error {
@@ -16,9 +17,10 @@ class ApiError extends Error {
  * throws ApiError on failure, and signs the user out on a 401.
  */
 export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  if (!supabase) throw new ApiError("The app is not configured.", 0);
+  const client = supabase;
+  if (!client) throw new ApiError("The app is not configured.", 0);
 
-  const { data } = await supabase.auth.getSession();
+  const { data } = await client.auth.getSession();
   const token = data.session?.access_token;
   if (!token) throw new ApiError("Not signed in", 401);
 
@@ -28,33 +30,41 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
     headers.set("Content-Type", "application/json");
   }
 
-  let response: Response;
-  try {
-    response = await fetch(path, { ...init, headers });
-  } catch {
-    throw new ApiError("Could not reach the server.", 0);
-  }
-
-  const text = await response.text();
-  let body: unknown = null;
-  if (text) {
+  const request = async (): Promise<T> => {
+    let response: Response;
     try {
-      body = JSON.parse(text) as unknown;
+      response = await fetch(path, { ...init, headers });
     } catch {
-      body = null;
+      throw new ApiError("Could not reach the server.", 0);
     }
-  }
 
-  if (!response.ok) {
-    if (response.status === 401) await supabase.auth.signOut();
-    const serverMessage =
-      typeof body === "object" && body !== null && "error" in body
-        ? String((body as { error: unknown }).error)
-        : "";
-    throw new ApiError(serverMessage || `Request failed (${response.status}).`, response.status);
-  }
+    const text = await response.text();
+    let body: unknown = null;
+    if (text) {
+      try {
+        body = JSON.parse(text) as unknown;
+      } catch {
+        body = null;
+      }
+    }
 
-  return body as T;
+    if (!response.ok) {
+      if (response.status === 401) await client.auth.signOut();
+      const serverMessage =
+        typeof body === "object" && body !== null && "error" in body
+          ? String((body as { error: unknown }).error)
+          : "";
+      throw new ApiError(serverMessage || `Request failed (${response.status}).`, response.status);
+    }
+
+    return body as T;
+  };
+
+  const method = (init.method ?? "GET").toUpperCase();
+  if (path === "/api/status" && method === "GET") {
+    return cached(`api:status:${data.session?.user.id ?? "anonymous"}`, 30_000, request);
+  }
+  return request();
 }
 
 interface Quota {

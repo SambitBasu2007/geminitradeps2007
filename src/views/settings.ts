@@ -21,6 +21,7 @@ import {
   type TextSize,
   type Theme,
 } from "../display.js";
+import { invalidateCache } from "../cache.js";
 import { clear, h, on } from "../dom.js";
 import { dateLabel } from "../fmt.js";
 import { errorBox, facts, loading, notice, pageHeading, statusText } from "../ui.js";
@@ -198,6 +199,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             budget.error.textContent = error.message;
             return;
           }
+          invalidateCache(`settings:${user.id}`);
           saved.textContent = "Saved.";
         })
         .catch(() => {
@@ -342,6 +344,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             cashBuffer.error.textContent = error.message;
             return;
           }
+          invalidateCache(`settings:${user.id}`);
           tradeSaved.textContent = "Saved.";
         })
         .catch(() => {

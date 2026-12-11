@@ -1,5 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiFetch, type CheckResponse, type PaperResponse, type StatusResponse } from "../api.js";
+import { invalidateCache } from "../cache.js";
 import { h, on, clear } from "../dom.js";
 import { price } from "../fmt.js";
 import { errorBox, loading, pageHeading } from "../ui.js";
@@ -136,6 +137,8 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
             replays: replayValue,
           }),
         });
+        invalidateCache(`checks:${userId}:`);
+        invalidateCache("api:status:");
         quota.textContent = `${response.quota.checkLeft} checks left today.`;
         clear(result);
         result.append(checkResultSection(response.result));
@@ -156,6 +159,7 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
               body: JSON.stringify({ checkId: response.checkId }),
             })
               .then((paper) => {
+                invalidateCache(`paper:${userId}:`);
                 logMessage.textContent =
                   `Logged ${paper.trade.qty} shares at ${price(paper.trade.symbol, paper.trade.entry)}. ` +
                   "It settles on the evening run.";
@@ -212,6 +216,8 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
                 }),
               });
               quota.textContent = `${explained.quota.checkLeft} checks left today.`;
+              invalidateCache(`checks:${userId}:`);
+              invalidateCache("api:status:");
               clear(aiSlot);
               if (explained.aiText) {
                 aiSlot.append(aiTextBox(explained.aiText));

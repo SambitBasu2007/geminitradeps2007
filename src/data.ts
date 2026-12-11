@@ -1,4 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { cached } from "./cache.js";
 import type {
   IndexQuote,
   PaperTrade,
@@ -70,25 +71,29 @@ function fail(error: { message: string }): never {
 }
 
 /** Newest reports first, up to `limit` rows. */
-export async function getRecentReports(client: SupabaseClient, limit = 60): Promise<ReportRow[]> {
-  const { data, error } = await client
-    .from("reports")
-    .select("*")
-    .order("run_date", { ascending: false })
-    .limit(limit);
-  if (error) fail(error);
+export function getRecentReports(client: SupabaseClient, limit = 60): Promise<ReportRow[]> {
+  return cached(`reports:recent:${limit}`, 2 * 60_000, async () => {
+    const { data, error } = await client
+      .from("reports")
+      .select("*")
+      .order("run_date", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
 
-  return ((data ?? []) as ReportRow[]).slice().sort((a, b) => {
-    if (a.run_date !== b.run_date) return a.run_date < b.run_date ? 1 : -1;
-    return String(a.created_at) < String(b.created_at) ? 1 : -1;
+    return ((data ?? []) as ReportRow[]).slice().sort((a, b) => {
+      if (a.run_date !== b.run_date) return a.run_date < b.run_date ? 1 : -1;
+      return String(a.created_at) < String(b.created_at) ? 1 : -1;
+    });
   });
 }
 
 /** One report by id, or null when it no longer exists. */
-export async function getReport(client: SupabaseClient, id: string): Promise<ReportRow | null> {
-  const { data, error } = await client.from("reports").select("*").eq("id", id).maybeSingle();
-  if (error) fail(error);
-  return (data as ReportRow | null) ?? null;
+export function getReport(client: SupabaseClient, id: string): Promise<ReportRow | null> {
+  return cached(`reports:one:${id}`, 2 * 60_000, async () => {
+    const { data, error } = await client.from("reports").select("*").eq("id", id).maybeSingle();
+    if (error) fail(error);
+    return (data as ReportRow | null) ?? null;
+  });
 }
 
 /** The latest report of each kind, for the Today tabs. */
@@ -110,42 +115,46 @@ export function latestRanked(reports: ReportRow[]): ReportRow | null {
   return ranked.find((row) => row.run_date === newest.run_date && row.kind === "evening") ?? newest;
 }
 
-export async function getPaperTrades(
+export function getPaperTrades(
   client: SupabaseClient,
   userId: string,
   limit = 200,
 ): Promise<PaperTrade[]> {
-  const { data, error } = await client
-    .from("paper_trades")
-    .select("*")
-    .eq("user_id", userId)
-    .order("trade_date", { ascending: false })
-    .limit(limit);
-  if (error) fail(error);
+  return cached(`paper:${userId}:${limit}`, 60_000, async () => {
+    const { data, error } = await client
+      .from("paper_trades")
+      .select("*")
+      .eq("user_id", userId)
+      .order("trade_date", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
 
-  return ((data ?? []) as PaperTrade[]).map((row) => ({
-    ...row,
-    entry: Number(row.entry),
-    stop: Number(row.stop),
-    target: Number(row.target),
-    qty: Number(row.qty),
-    exit_price: row.exit_price === null ? null : Number(row.exit_price),
-    pnl: row.pnl === null ? null : Number(row.pnl),
-  }));
+    return ((data ?? []) as PaperTrade[]).map((row) => ({
+      ...row,
+      entry: Number(row.entry),
+      stop: Number(row.stop),
+      target: Number(row.target),
+      qty: Number(row.qty),
+      exit_price: row.exit_price === null ? null : Number(row.exit_price),
+      pnl: row.pnl === null ? null : Number(row.pnl),
+    }));
+  });
 }
 
-export async function getWatchlist(client: SupabaseClient): Promise<WatchlistRow[]> {
-  const { data, error } = await client
-    .from("watchlist")
-    .select("symbol,position")
-    .order("position", { ascending: true })
-    .limit(60);
-  if (error) fail(error);
+export function getWatchlist(client: SupabaseClient): Promise<WatchlistRow[]> {
+  return cached("watchlist", 60_000, async () => {
+    const { data, error } = await client
+      .from("watchlist")
+      .select("symbol,position")
+      .order("position", { ascending: true })
+      .limit(60);
+    if (error) fail(error);
 
-  return ((data ?? []) as WatchlistRow[]).map((row) => ({
-    symbol: String(row.symbol),
-    position: Number(row.position),
-  }));
+    return ((data ?? []) as WatchlistRow[]).map((row) => ({
+      symbol: String(row.symbol),
+      position: Number(row.position),
+    }));
+  });
 }
 
 function storedNumber(value: unknown, fallback: number): number {
@@ -153,69 +162,75 @@ function storedNumber(value: unknown, fallback: number): number {
   return typeof parsed === "number" && Number.isFinite(parsed) ? parsed : fallback;
 }
 
-export async function getSettings(client: SupabaseClient, userId: string): Promise<SettingsRow | null> {
-  const { data, error } = await client
-    .from("settings")
-    .select(
-      "budget,max_loss_per_trade,max_daily_loss,max_order,default_stop,default_target," +
-        "default_replays,cash_buffer_pct,max_position_pct,min_reward_risk,pinned",
-    )
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (error) fail(error);
-  if (!data) return null;
+export function getSettings(client: SupabaseClient, userId: string): Promise<SettingsRow | null> {
+  return cached(`settings:${userId}`, 60_000, async () => {
+    const { data, error } = await client
+      .from("settings")
+      .select(
+        "budget,max_loss_per_trade,max_daily_loss,max_order,default_stop,default_target," +
+          "default_replays,cash_buffer_pct,max_position_pct,min_reward_risk,pinned",
+      )
+      .eq("user_id", userId)
+      .maybeSingle();
+    if (error) fail(error);
+    if (!data) return null;
 
-  const row = data as unknown as Record<string, unknown>;
-  const pinned = Array.isArray(row.pinned)
-    ? row.pinned.filter((symbol): symbol is string => typeof symbol === "string").slice(0, 10)
-    : [];
+    const row = data as unknown as Record<string, unknown>;
+    const pinned = Array.isArray(row.pinned)
+      ? row.pinned.filter((symbol): symbol is string => typeof symbol === "string").slice(0, 10)
+      : [];
 
-  return {
-    budget: storedNumber(row.budget, DEFAULT_SETTINGS.budget),
-    max_loss_per_trade: storedNumber(
-      row.max_loss_per_trade,
-      DEFAULT_SETTINGS.max_loss_per_trade,
-    ),
-    max_daily_loss: storedNumber(row.max_daily_loss, DEFAULT_SETTINGS.max_daily_loss),
-    max_order: storedNumber(row.max_order, DEFAULT_SETTINGS.max_order),
-    default_stop: row.default_stop === "or-low" ? "or-low" : "or-mid",
-    default_target: [1, 1.5, 2].includes(Number(row.default_target))
-      ? Number(row.default_target)
-      : DEFAULT_SETTINGS.default_target,
-    default_replays: [1_000, 5_000, 10_000].includes(Number(row.default_replays))
-      ? Number(row.default_replays)
-      : DEFAULT_SETTINGS.default_replays,
-    cash_buffer_pct: storedNumber(row.cash_buffer_pct, DEFAULT_SETTINGS.cash_buffer_pct),
-    max_position_pct: storedNumber(row.max_position_pct, DEFAULT_SETTINGS.max_position_pct),
-    min_reward_risk: storedNumber(row.min_reward_risk, DEFAULT_SETTINGS.min_reward_risk),
-    pinned,
-  };
+    return {
+      budget: storedNumber(row.budget, DEFAULT_SETTINGS.budget),
+      max_loss_per_trade: storedNumber(
+        row.max_loss_per_trade,
+        DEFAULT_SETTINGS.max_loss_per_trade,
+      ),
+      max_daily_loss: storedNumber(row.max_daily_loss, DEFAULT_SETTINGS.max_daily_loss),
+      max_order: storedNumber(row.max_order, DEFAULT_SETTINGS.max_order),
+      default_stop: row.default_stop === "or-low" ? "or-low" : "or-mid",
+      default_target: [1, 1.5, 2].includes(Number(row.default_target))
+        ? Number(row.default_target)
+        : DEFAULT_SETTINGS.default_target,
+      default_replays: [1_000, 5_000, 10_000].includes(Number(row.default_replays))
+        ? Number(row.default_replays)
+        : DEFAULT_SETTINGS.default_replays,
+      cash_buffer_pct: storedNumber(row.cash_buffer_pct, DEFAULT_SETTINGS.cash_buffer_pct),
+      max_position_pct: storedNumber(row.max_position_pct, DEFAULT_SETTINGS.max_position_pct),
+      min_reward_risk: storedNumber(row.min_reward_risk, DEFAULT_SETTINGS.min_reward_risk),
+      pinned,
+    };
+  });
 }
 
-export async function getChecks(
+export function getChecks(
   client: SupabaseClient,
   userId: string,
   limit = 50,
 ): Promise<CheckRow[]> {
-  const { data, error } = await client
-    .from("checks")
-    .select("id,symbol,result,ai_text,created_at")
-    .eq("user_id", userId)
-    .order("created_at", { ascending: false })
-    .limit(limit);
-  if (error) fail(error);
+  return cached(`checks:${userId}:${limit}`, 60_000, async () => {
+    const { data, error } = await client
+      .from("checks")
+      .select("id,symbol,result,ai_text,created_at")
+      .eq("user_id", userId)
+      .order("created_at", { ascending: false })
+      .limit(limit);
+    if (error) fail(error);
 
-  return (data ?? []) as CheckRow[];
+    return (data ?? []) as CheckRow[];
+  });
 }
 
-export async function getCheck(client: SupabaseClient, id: string): Promise<CheckRow | null> {
-  const { data, error } = await client
-    .from("checks")
-    .select("id,symbol,result,ai_text,created_at")
-    .eq("id", id)
-    .maybeSingle();
-  if (error) fail(error);
-  return (data as CheckRow | null) ?? null;
+export function getCheck(client: SupabaseClient, id: string): Promise<CheckRow | null> {
+  return cached(`checks:one:${id}`, 60_000, async () => {
+    const { data, error } = await client
+      .from("checks")
+      .select("id,symbol,result,ai_text,created_at")
+      .eq("id", id)
+      .maybeSingle();
+    if (error) fail(error);
+    return (data as CheckRow | null) ?? null;
+  });
 }
 
 /** A short, safe message for an error box. */

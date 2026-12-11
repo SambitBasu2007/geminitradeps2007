@@ -227,6 +227,11 @@ watchlist and settings use the same client. `/api/check`, `/api/rescan` and
 `/api/status` go through `apiFetch`, which adds the bearer token; a 401 signs
 the user out.
 
+Successful read results are cached in the current browser tab's session
+storage to make tab changes and reloads faster. Recent reports (including
+today's scans) are cached for two minutes; watchlist and user-specific records
+for one minute. Successful edits invalidate the affected cached values.
+
 `GET /api/status` also returns `remaining`, the per-user counts left today
 (`check`, `explain`, `rescan`), so the Check and Watchlist screens can label
 their buttons without another round trip.
