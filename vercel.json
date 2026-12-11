@@ -1,7 +1,16 @@
 {
-  "crons": [
-    { "path": "/api/cron/morning", "schedule": "0 2 * * 1-5" },
-    { "path": "/api/cron/evening", "schedule": "0 11 * * 1-5" }
-  ],
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "schedules": {
+    "morning-report": {
+      "schedule": "0 2 * * 1-5",
+      "path": "/api/cron/morning",
+      "requestMethod": "GET"
+    },
+    "evening-report": {
+      "schedule": "0 11 * * 1-5",
+      "path": "/api/cron/evening",
+      "requestMethod": "GET"
+    }
+  },
   "functions": { "api/**/*.ts": { "maxDuration": 120 } }
 }

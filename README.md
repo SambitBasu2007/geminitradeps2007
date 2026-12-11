@@ -112,31 +112,40 @@ Per route:
 `SUPABASE_URL` and `SUPABASE_SERVICE_ROLE_KEY` are also read by `requireUser`,
 so every signed-in route needs them.
 
-## Cron schedule
+## Vercel Schedules
 
-`vercel.json` declares two cron jobs:
+`vercel.json` declares two static Vercel Schedules, using path targets to keep
+the existing GET handlers:
 
-- `/api/cron/morning` at `0 2 * * 1-5`
-- `/api/cron/evening` at `0 11 * * 1-5`
+- `morning-report`: `/api/cron/morning` at `0 2 * * 1-5`
+- `evening-report`: `/api/cron/evening` at `0 11 * * 1-5`
 
-Vercel cron expressions are in **UTC** (`vercel.json` cannot hold comments, so
-the note lives here). Both jobs are in India Standard Time (`UTC+05:30`, no
-daylight saving):
+Schedules default to **UTC**. Both jobs are in India Standard Time
+(`UTC+05:30`, no daylight saving):
 
 - `02:00 UTC` = `07:30 IST`, so the morning job runs within `02:xx UTC`
-  (about `07:30`-`08:29 IST`), before the market opens at `09:15 IST`.
+  (about `07:30 IST`, with Vercel Hobby's 15-minute jitter window), before the
+  market opens at `09:15 IST`.
 - `11:00 UTC` = `16:30 IST`, so the evening job runs within `11:xx UTC`
-  (about `16:30`-`17:29 IST`), after the close at `15:30 IST`.
+  (about `16:30 IST`, with Vercel Hobby's 15-minute jitter window), after the
+  close at `15:30 IST`.
 
 The morning run is early so the ranking is ready before the opening range
 forms. The evening run is after the close so the day's final prices exist and
-the review compares the morning picks with that close. On the Vercel Hobby
-plan the schedule only guarantees the hour, not the minute, so a job may fire
-anywhere inside that hour.
+the review compares the morning picks with that close.
+
+After deploying to Production, open **Schedules → Schedules** in the Vercel
+project dashboard. Select `morning-report` or `evening-report` and choose
+**Run Schedule** to trigger it without waiting for the next scheduled time.
+The handlers still require `CRON_SECRET`; Vercel sends it in the
+`Authorization` header. These path targets remain public URLs, so keep that
+secret configured.
 
 Both routes accept `?force=1` for a manual run, but only after the
 `Authorization: Bearer <CRON_SECRET>` check passes. A non-forced run is a
-no-op if today's report already has status `ok` or `partial`.
+no-op if today's report already has status `ok` or `partial`. Use the
+PowerShell examples below when you need to force a new run despite an existing
+successful report.
 
 ## API routes
 
@@ -314,8 +323,8 @@ most day traders lose money, so paper-trade first.
 
 - Yahoo Finance data is free and unofficial. It can lag, be wrong, rate-limit a
   cloud server or change without notice.
-- Vercel's free cron runs once a day per job, somewhere inside the scheduled
-  hour, so report times are approximate.
+- Vercel Hobby Schedules can run within a 15-minute jitter window, so report
+  times are approximate.
 - The replay is a close-based simulation from the stock's own recent bars. It
   is a plausibility check, not a forecast.
 - The daily loss limit is shown but not enforced in version 1.
@@ -324,8 +333,7 @@ most day traders lose money, so paper-trade first.
 
 **Please verify (I could not confirm these).**
 
-- The Vercel Hobby plan's current terms for personal use, and that cron
-  expressions are interpreted in UTC.
+- The Vercel Hobby plan's current terms for personal use.
 - Supabase's free-plan database size (about 500 MB), the pause-after-inactivity
   rule, and the current names of the anon and service keys.
 - Gemini's free-tier limits, current model names, and the current
@@ -453,7 +461,8 @@ deliberately differs.
 - The browser never holds the service key. `/api/check`, `/api/rescan` and
   `/api/status` validate the Supabase access token on every request; the cron
   routes validate `CRON_SECRET` in constant time.
-- The two crons are UTC schedules with Vercel's Hobby hour window. A
+- The two Vercel Schedules use UTC with Vercel's Hobby 15-minute jitter
+  window. A
   non-forced run skips when today's report is already `ok` or `partial`, and
   `(run_date, kind)` is unique; `?force=1` is for manual runs after the secret
   check.
