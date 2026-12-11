@@ -1,0 +1,24 @@
+{
+  "name": "nse-day-trader-desk",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "dev:full": "vercel dev",
+    "build": "tsc -p tsconfig.web.json --noEmit && vite build",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.web.json --noEmit",
+    "test": "vitest run --passWithNoTests"
+  },
+  "dependencies": {
+    "@google/genai": "3.6.1",
+    "@supabase/supabase-js": "2.119.2"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.4",
+    "@vercel/node": "33.0.0",
+    "typescript": "7.0.2",
+    "vite": "8.3.8",
+    "vitest": "5.1.2"
+  }
+}
