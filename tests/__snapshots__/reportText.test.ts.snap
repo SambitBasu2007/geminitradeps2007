@@ -1,0 +1,92 @@
+// Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
+
+exports[`reportToText > matches the stored evening report 1`] = `
+"EVENING REPORT 2026-12-10
+
+NIFTY 50: 26027.65 (+0.41%) as of 2026-12-09
+BANK NIFTY: 58900.10 (-0.22%) as of 2026-12-09
+INDIA VIX: 12.40 (-2.10%) as of 2026-12-09
+S&P 500: 6812.30 (+0.58%) as of 2026-12-09
+NASDAQ: 22150.75 (+0.94%) as of 2026-12-09
+
+AI OUTLOOK
+A mixed day overall.
+
+SCANNED 22 stocks: 20 ok, 2 unavailable
+
+TOP 5 STRONGEST SETUPS (score /100, rule-based, not a guarantee)
+1. RELIANCE.NS: ₹1200.00 (+2.70%) | score 100 | above 20d avg, RSI 62
+2. TCS.NS: ₹1237.50 (-0.60%) | score 96 | above 20d avg
+3. INFY.NS: ₹1275.00 (-0.60%) | score 92 | above 20d avg
+4. HDFCBANK.NS: ₹1312.50 (+2.70%) | score 88 | above 20d avg
+5. ICICIBANK.NS: ₹1350.00 (-0.60%) | score 84 | above 20d avg
+
+NEXT 15 CONTENDERS
+1. SBIN.NS: ₹1387.50 (-0.60%) | score 80
+2. ITC.NS: ₹1425.00 (+2.70%) | score 76
+3. LT.NS: ₹1462.50 (-0.60%) | score 72
+4. AXISBANK.NS: ₹1500.00 (-0.60%) | score 68
+5. MARUTI.NS: ₹1537.50 (+2.70%) | score 64
+6. TITAN.NS: ₹1575.00 (-0.60%) | score 60
+7. SUNPHARMA.NS: ₹1612.50 (-0.60%) | score 56
+8. CIPLA.NS: ₹1650.00 (+2.70%) | score 52
+9. NTPC.NS: ₹1687.50 (-0.60%) | score 48
+10. ONGC.NS: ₹1725.00 (-0.60%) | score 44
+11. TATASTEEL.NS: ₹1762.50 (+2.70%) | score 40
+12. JSWSTEEL.NS: ₹1800.00 (-0.60%) | score 36
+13. GRASIM.NS: ₹1837.50 (-0.60%) | score 32
+14. HINDALCO.NS: ₹1875.00 (+2.70%) | score 28
+15. BEL.NS: ₹1912.50 (-0.60%) | score 24
+
+REVIEW OF THIS MORNING'S TOP 5
+RELIANCE.NS: ₹1200.00 to ₹1232.40 (+2.70%)
+TCS.NS: ₹1237.50 to ₹1225.95 (-0.93%)
+One day of results proves nothing; this only tracks what happened.
+
+Unavailable: ZOMATO.NS, PAYTM.NS
+
+Data: Yahoo Finance (unofficial, may be delayed). Scores are a rule-based ranking of daily-chart strength, not a prediction or a guarantee, and have not been backtested. Not financial advice."
+`;
+
+exports[`reportToText > matches the stored morning report 1`] = `
+"MORNING REPORT 2026-12-10
+
+NIFTY 50: 26027.65 (+0.41%) as of 2026-12-09
+BANK NIFTY: 58900.10 (-0.22%) as of 2026-12-09
+INDIA VIX: 12.40 (-2.10%) as of 2026-12-09
+S&P 500: 6812.30 (+0.58%) as of 2026-12-09
+NASDAQ: 22150.75 (+0.94%) as of 2026-12-09
+
+AI OUTLOOK
+A calm opening tone.
+
+SCANNED 22 stocks: 20 ok, 2 unavailable
+
+TOP 5 STRONGEST SETUPS (score /100, rule-based, not a guarantee)
+1. RELIANCE.NS: ₹1200.00 (+2.70%) | score 100 | above 20d avg, RSI 62
+2. TCS.NS: ₹1237.50 (-0.60%) | score 96 | above 20d avg
+3. INFY.NS: ₹1275.00 (-0.60%) | score 92 | above 20d avg
+4. HDFCBANK.NS: ₹1312.50 (+2.70%) | score 88 | above 20d avg
+5. ICICIBANK.NS: ₹1350.00 (-0.60%) | score 84 | above 20d avg
+
+NEXT 15 CONTENDERS
+1. SBIN.NS: ₹1387.50 (-0.60%) | score 80
+2. ITC.NS: ₹1425.00 (+2.70%) | score 76
+3. LT.NS: ₹1462.50 (-0.60%) | score 72
+4. AXISBANK.NS: ₹1500.00 (-0.60%) | score 68
+5. MARUTI.NS: ₹1537.50 (+2.70%) | score 64
+6. TITAN.NS: ₹1575.00 (-0.60%) | score 60
+7. SUNPHARMA.NS: ₹1612.50 (-0.60%) | score 56
+8. CIPLA.NS: ₹1650.00 (+2.70%) | score 52
+9. NTPC.NS: ₹1687.50 (-0.60%) | score 48
+10. ONGC.NS: ₹1725.00 (-0.60%) | score 44
+11. TATASTEEL.NS: ₹1762.50 (+2.70%) | score 40
+12. JSWSTEEL.NS: ₹1800.00 (-0.60%) | score 36
+13. GRASIM.NS: ₹1837.50 (-0.60%) | score 32
+14. HINDALCO.NS: ₹1875.00 (+2.70%) | score 28
+15. BEL.NS: ₹1912.50 (-0.60%) | score 24
+
+Unavailable: ZOMATO.NS, PAYTM.NS
+
+Data: Yahoo Finance (unofficial, may be delayed). Scores are a rule-based ranking of daily-chart strength, not a prediction or a guarantee, and have not been backtested. Not financial advice."
+`;

@@ -1,0 +1,376 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import type { IndexQuote, Ranking } from "../../shared/types.js";
+import { reportToText } from "../../lib/reportText.js";
+import { apiFetch, type AppSettings, type StatusResponse } from "../api.js";
+import { h, on, clear } from "../dom.js";
+import { dateLabel, level, pct, price, shortDate, shortSymbol, signClass, timeIst } from "../fmt.js";
+import { errorBox, loading, notice, pageHeading, stockCard, stockRow, statusLabel, tabs } from "../ui.js";
+import {
+  errorMessage,
+  getRecentReports,
+  getReport,
+  getSettings,
+  latestByKind,
+  type ReportRow,
+} from "../data.js";
+
+interface TodayOptions {
+  reportId?: string;
+  backToHistory?: boolean;
+  userId?: string;
+}
+
+/** Used when /api/status cannot be read. */
+const FALLBACK_VIEW: AppSettings = {
+  aiEnabled: true,
+  retentionDays: 14,
+  topN: 5,
+  nextN: 15,
+  minScoreHighlight: 60,
+  explainLimitPerDay: 5,
+};
+
+const NO_REPORT =
+  "No report yet. The first one appears after the next scheduled run (about 08:00 IST for " +
+  "morning, about 17:00 IST for evening).";
+
+const EMPTY_RANKING: Ranking = {
+  all: [],
+  unavailable: [],
+  scanned: 0,
+  weakDay: false,
+  bestScore: null,
+};
+
+const MARKET_ROWS: ReadonlyArray<{ name: string; symbol: string }> = [
+  { name: "NIFTY 50", symbol: "^NSEI" },
+  { name: "BANK NIFTY", symbol: "^NSEBANK" },
+  { name: "INDIA VIX", symbol: "^INDIAVIX" },
+  { name: "S&P 500", symbol: "^GSPC" },
+  { name: "NASDAQ", symbol: "^IXIC" },
+];
+
+function marketRow(name: string, symbol: string, market: IndexQuote[] | null): HTMLElement {
+  const quote = market?.find((row) => row.symbol === symbol);
+  if (!quote) {
+    return h(
+      "div",
+      { class: "row" },
+      h("div", { class: "row-main" }, h("strong", null, name), h("span", { class: "muted" }, "data unavailable")),
+    );
+  }
+
+  return h(
+    "div",
+    { class: "row" },
+    h(
+      "div",
+      { class: "row-main" },
+      h("strong", null, name),
+      h("span", { class: "num" }, level(quote.close)),
+      h("span", { class: `num ${signClass(quote.chgPct)}`.trim() }, pct(quote.chgPct)),
+      h("span", { class: "small muted" }, `as of ${dateLabel(quote.asOf)}`),
+    ),
+  );
+}
+
+function marketSection(market: IndexQuote[] | null): HTMLElement {
+  const section = h("section", { class: "tile parchment" }, h("h2", null, "Market"));
+  for (const row of MARKET_ROWS) section.append(marketRow(row.name, row.symbol, market));
+  section.append(h("p", { class: "small muted" }, "US figures are the previous US close."));
+  return section;
+}
+
+function aiSection(report: ReportRow): HTMLElement {
+  const section = h("section", { class: "tile dark" }, h("h2", null, "AI outlook"));
+  if (report.ai_text) {
+    section.append(
+      h("div", { class: "prewrap" }, report.ai_text),
+      h("p", { class: "small muted" }, "Written by Gemini from the numbers on this page. Not advice."),
+    );
+  } else {
+    section.append(
+      h("p", null, "AI outlook unavailable"),
+      h("p", { class: "small muted" }, report.ai_error ?? "No reason was stored."),
+    );
+  }
+  return section;
+}
+
+function pinsSection(ranking: Ranking, pinned: string[], view: AppSettings): HTMLElement {
+  const section = h("section", { class: "tile light" }, h("h2", null, "My pins"));
+  const rows = pinned.flatMap((symbol) => {
+    const row = ranking.all.find((item) => item.symbol === symbol);
+    return row ? [row] : [];
+  });
+
+  if (rows.length === 0) {
+    section.append(h("p", { class: "muted" }, "No pinned stocks. Pin stocks on the Watchlist page."));
+    return section;
+  }
+
+  for (const row of rows) {
+    section.append(stockRow(row, row.rank, { minScore: view.minScoreHighlight }));
+  }
+  return section;
+}
+
+function reviewSection(report: ReportRow): HTMLElement | null {
+  if (report.kind !== "evening" || !report.review) return null;
+  const review = report.review;
+  const section = h("section", { class: "tile light" }, h("h2", null, "Review of this morning's top 5"));
+
+  for (const row of review.rows) {
+    section.append(
+      h(
+        "div",
+        { class: "row" },
+        h(
+          "div",
+          { class: "row-main" },
+          h("strong", null, shortSymbol(row.symbol)),
+          h("span", { class: "small muted" }, "morning close"),
+          h("span", { class: "num" }, price(row.symbol, row.closeThen)),
+          h("span", { class: "small muted" }, "close now"),
+          h("span", { class: "num" }, price(row.symbol, row.closeNow)),
+          h("span", { class: `num ${signClass(row.changePct)}`.trim() }, pct(row.changePct)),
+        ),
+      ),
+    );
+  }
+
+  const average =
+    review.topAvgChangePct === null ? "n/a" : pct(review.topAvgChangePct);
+  const nifty = review.niftyChangePct === null ? "n/a" : pct(review.niftyChangePct);
+  section.append(
+    h(
+      "p",
+      null,
+      `${review.topUp} of ${review.topCount} rose; average ${average} against NIFTY ${nifty}.`,
+    ),
+    h(
+      "p",
+      { class: "small muted" },
+      review.note || "One day of results proves nothing; this only tracks what happened.",
+    ),
+  );
+  return section;
+}
+
+function copyAction(report: ReportRow): HTMLElement {
+  const button = h("button", { class: "btn secondary", type: "button" }, "Copy as text");
+  const live = h("p", { class: "small muted", "aria-live": "polite" });
+
+  on(button, "click", () => {
+    const text = reportToText(report.kind, report.run_date, {
+      market: report.market,
+      ranking: report.ranking ?? EMPTY_RANKING,
+      review: report.review,
+      aiText: report.ai_text,
+    });
+
+    if (!navigator.clipboard) {
+      live.textContent = "Copy failed.";
+      return;
+    }
+
+    navigator.clipboard
+      .writeText(text)
+      .then(() => {
+        live.textContent = "Copied";
+        setTimeout(() => {
+          live.textContent = "";
+        }, 2000);
+      })
+      .catch(() => {
+        live.textContent = "Copy failed.";
+      });
+  });
+
+  return h("div", { class: "actions" }, button, live);
+}
+
+/** One report, with every section in the fixed order. */
+function drawReport(
+  panel: HTMLElement,
+  report: ReportRow,
+  pinned: string[] = [],
+  view: AppSettings = FALLBACK_VIEW,
+): void {
+  clear(panel);
+  panel.append(
+    h(
+      "p",
+      { class: "small" },
+      h("span", { class: "muted" }, "Run at "),
+      timeIst(report.created_at),
+      " ",
+      statusLabel(report),
+    ),
+  );
+
+  if (report.status === "skipped") {
+    panel.append(h("p", null, `Reason: ${report.note ?? "not recorded"}.`));
+    return;
+  }
+
+  if (report.note) panel.append(h("p", { class: "small muted" }, report.note));
+
+  const ranking = report.ranking ?? EMPTY_RANKING;
+
+  panel.append(
+    marketSection(report.market),
+    pinsSection(ranking, pinned, view),
+    aiSection(report),
+  );
+
+  const top = h("section", null, h("h2", null, `Top ${view.topN}`));
+  if (ranking.weakDay) {
+    top.append(
+      notice(
+        "warn",
+        `Weak day: the best score is only ${ranking.bestScore ?? 0}/100. Treat the list with extra caution.`,
+      ),
+    );
+  }
+  const cards = ranking.all.slice(0, view.topN);
+  if (cards.length === 0) top.append(h("p", { class: "muted" }, "No stocks were ranked."));
+  if (
+    ranking.bestScore !== null &&
+    ranking.bestScore < view.minScoreHighlight
+  ) {
+    top.append(
+      notice(
+        "warn",
+        `No setup reached the highlight score of ${view.minScoreHighlight} today.`,
+      ),
+    );
+  }
+  for (const row of cards) top.append(stockCard(row, { minScore: view.minScoreHighlight }));
+  panel.append(top);
+
+  const next = h(
+    "section",
+    { class: "tile light" },
+    h("h2", null, `Next ${view.nextN} contenders`),
+  );
+  const rows = ranking.all.slice(view.topN, view.topN + view.nextN);
+  if (rows.length === 0) next.append(h("p", { class: "muted" }, "No further contenders."));
+  rows.forEach((row, index) =>
+    next.append(stockRow(row, index + 1, { minScore: view.minScoreHighlight })),
+  );
+  panel.append(next);
+
+  const review = reviewSection(report);
+  if (review) panel.append(review);
+
+  if (ranking.unavailable.length > 0) {
+    panel.append(
+      h(
+        "section",
+        null,
+        h("h2", null, "Not scanned"),
+        h("p", null, ranking.unavailable.join(", ")),
+      ),
+    );
+  }
+
+  panel.append(copyAction(report));
+}
+
+function drawPair(
+  body: HTMLElement,
+  reports: ReportRow[],
+  pinned: string[] = [],
+  view: AppSettings = FALLBACK_VIEW,
+): void {
+  const { morning, evening } = latestByKind(reports);
+
+  if (!morning && !evening) {
+    clear(body);
+    body.append(h("p", { class: "muted" }, NO_REPORT));
+    return;
+  }
+
+  const byKind = { morning, evening };
+  const available = [morning, evening].filter((row): row is ReportRow => row !== null);
+  const newest = available.slice().sort((a, b) => {
+    const aKey = String(a.created_at ?? a.run_date);
+    const bKey = String(b.created_at ?? b.run_date);
+    return aKey < bKey ? 1 : aKey > bKey ? -1 : 0;
+  })[0]!;
+  let active: "morning" | "evening" = newest.kind;
+
+  const items = (["morning", "evening"] as const).map((kind) => {
+    const report = byKind[kind];
+    return {
+      id: kind,
+      label: report
+        ? `${kind === "morning" ? "Morning" : "Evening"}, ${shortDate(report.run_date)}`
+        : kind === "morning"
+          ? "Morning"
+          : "Evening",
+    };
+  });
+
+  const paint = (): void => {
+    const tabList = tabs(items, active, (id) => {
+      active = id === "evening" ? "evening" : "morning";
+      paint();
+    });
+    const panel = h("div");
+    const report = byKind[active];
+    if (report) drawReport(panel, report, pinned, view);
+    else panel.append(h("p", { class: "muted" }, NO_REPORT));
+
+    clear(body);
+    body.append(tabList, panel);
+  };
+
+  paint();
+}
+
+/** Today screen, also used for the history report detail. */
+export function renderToday(main: HTMLElement, client: SupabaseClient, options: TodayOptions = {}): void {
+  clear(main);
+  if (options.backToHistory) {
+    main.append(h("p", { class: "small back" }, h("a", { href: "#/history" }, "Back to history")));
+  }
+  main.append(
+    pageHeading("Today", "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions."),
+  );
+
+  const body = h("div");
+  main.append(body);
+  body.append(loading());
+
+  const load = (): void => {
+    clear(body);
+    body.append(loading());
+
+    const settings = options.userId
+      ? getSettings(client, options.userId)
+      : Promise.resolve(null);
+    const statusView = apiFetch<StatusResponse>("/api/status")
+      .then((status) => status.appSettings)
+      .catch(() => FALLBACK_VIEW);
+
+    const request = options.reportId
+      ? Promise.all([getReport(client, options.reportId), settings, statusView]).then(
+          ([report, saved, view]) => {
+            if (!report) throw new Error("That report was not found.");
+            drawReport(body, report, saved?.pinned ?? [], view);
+          },
+        )
+      : Promise.all([getRecentReports(client, 40), settings, statusView]).then(
+          ([reports, saved, view]) => drawPair(body, reports, saved?.pinned ?? [], view),
+        );
+
+    request.catch((error: unknown) => {
+      clear(body);
+      body.append(errorBox(errorMessage(error), load));
+    });
+  };
+
+  load();
+}
