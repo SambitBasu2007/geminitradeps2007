@@ -5,7 +5,7 @@ import { computeStock, computeStockFromCloses } from "../lib/indicators.js";
 import { buildPrompt } from "../lib/prompts.js";
 import { reportToText } from "../lib/reportText.js";
 import { fetchSpark } from "../lib/yahoo.js";
-import { parseRoute } from "../src/router.js";
+import { parseRoute, scopedHash } from "../src/router.js";
 import { getRecentReports } from "../src/data.js";
 import { makeClient, makeState } from "./helpers/fakeSupabase.js";
 import { loadWatchlist } from "../lib/db.js";
@@ -210,6 +210,11 @@ describe("Nifty 500 report text", () => {
 });
 
 describe("scope routing", () => {
+  it("keeps an explicit universe in scoped-page links", () => {
+    expect(scopedHash("today", "nifty50")).toBe("#/today?u=nifty50");
+    expect(parseRoute(scopedHash("today", "nifty50")).universe).toBe("nifty50");
+  });
+
   it("reads the universe from the hash and falls back to Nifty 50", () => {
     expect(parseRoute("#/today?u=nifty500").universe).toBe("nifty500");
     expect(parseRoute("#/watchlist").universe).toBe("nifty50");
