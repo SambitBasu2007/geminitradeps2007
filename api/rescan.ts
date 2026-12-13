@@ -11,6 +11,8 @@ import { scanUniverse } from "../lib/scan.js";
 import { countToday, limits, logUsage } from "../lib/usage.js";
 import { fetchMany } from "../lib/yahoo.js";
 
+export const config = { maxDuration: 300 };
+
 const CACHE_MS = 10 * 60_000;
 const FETCH_CONCURRENCY = 6;
 const FETCH_BUDGET_MS = 80_000;
@@ -29,16 +31,17 @@ export function clearRescanCache(): void {
   cache.clear();
 }
 
-function bodyOf(req: VercelRequest): unknown {
+function bodyOf(req: VercelRequest): { ok: true; value: unknown } | { ok: false } {
   const raw = req.body as unknown;
+  if (raw === undefined || raw === "") return { ok: true, value: {} };
   if (typeof raw === "string") {
     try {
-      return JSON.parse(raw) as unknown;
+      return { ok: true, value: JSON.parse(raw) as unknown };
     } catch {
-      return null;
+      return { ok: false };
     }
   }
-  return raw;
+  return { ok: true, value: raw };
 }
 
 async function buildWatchlistRanking(): Promise<Ranking> {
@@ -92,11 +95,17 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
-    const body = bodyOf(req);
-    const requested =
-      typeof body === "object" && body !== null
-        ? (body as { universe?: unknown }).universe
-        : undefined;
+    const parsedBody = bodyOf(req);
+    if (
+      !parsedBody.ok ||
+      typeof parsedBody.value !== "object" ||
+      parsedBody.value === null ||
+      Array.isArray(parsedBody.value)
+    ) {
+      fail(res, 400, "Expected a JSON object");
+      return;
+    }
+    const requested = (parsedBody.value as Record<string, unknown>).universe;
     if (requested !== undefined && !isUniverse(requested)) {
       fail(res, 400, "Unknown universe");
       return;

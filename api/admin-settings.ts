@@ -12,6 +12,8 @@ import { requireUser } from "../lib/auth.js";
 import { serviceClient } from "../lib/db.js";
 import { catchError, fail, noStore } from "../lib/http.js";
 
+export const config = { maxDuration: 120 };
+
 function bodyOf(req: VercelRequest): unknown {
   const raw = req.body as unknown;
   if (typeof raw === "string") {

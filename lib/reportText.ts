@@ -66,20 +66,30 @@ export function reportToText(
   const { market, ranking, review, aiText } = report;
   const blocks: string[] = [];
 
-  const label = universe === "nifty500" ? " (Nifty 500)" : "";
+  const scope = universe ?? ranking.universe;
+  const isNifty500 = scope === "nifty500";
+  const label = isNifty500 ? " (Nifty 500)" : "";
   blocks.push(`${kind === "morning" ? "MORNING" : "EVENING"} REPORT ${runDate}${label}`);
 
   blocks.push(INDICES.map((spec) => indexLine(spec, market)).join("\n"));
 
   blocks.push(`AI OUTLOOK\n${aiText ?? "AI outlook unavailable."}`);
 
-  const scan = [`SCANNED ${ranking.scanned} stocks: ${ranking.all.length} ok, ${ranking.unavailable.length} unavailable`];
-  if (ranking.universe === "nifty500") {
+  const totalScanned = isNifty500 ? ranking.universeSize ?? ranking.scanned : ranking.scanned;
+  const scannedOk = isNifty500 ? ranking.scanned : ranking.all.length;
+  const scan = [
+    `SCANNED ${totalScanned} stocks: ${scannedOk} ok, ${ranking.unavailable.length} unavailable`,
+  ];
+  if (isNifty500) {
     const illiquid = ranking.illiquid ?? 0;
     const candidates = ranking.candidates ?? ranking.all.length;
-    scan.push(
-      `${illiquid} below the liquidity filter. The strongest ${candidates} were checked in full.`,
-    );
+    if (ranking.fallbackUsed) {
+      scan.push(`${illiquid} below the liquidity filter. Full charts were used for the available symbols.`);
+    } else {
+      scan.push(
+        `${illiquid} below the liquidity filter. The strongest ${candidates} were checked in full.`,
+      );
+    }
   }
   if (ranking.weakDay) {
     scan.push(`Weak day: the best score is only ${ranking.bestScore ?? 0}/100. Treat the list with extra caution.`);

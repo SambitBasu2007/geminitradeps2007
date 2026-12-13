@@ -48,10 +48,12 @@ export async function loadWatchlist(
     .order("position", { ascending: true })
     .limit(spec.maxSymbols);
 
+  if (error) console.error(error.message);
   if (error || !data || data.length === 0) return [...builtIn].slice(0, spec.maxSymbols);
 
-  return data
+  const symbols = data
     .map((row) => (row as { symbol?: unknown }).symbol)
     .filter((symbol): symbol is string => typeof symbol === "string")
     .slice(0, spec.maxSymbols);
+  return symbols.length > 0 ? symbols : [...builtIn].slice(0, spec.maxSymbols);
 }

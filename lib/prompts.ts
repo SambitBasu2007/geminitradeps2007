@@ -51,7 +51,11 @@ export function buildPrompt(
   const scope = universe
     ? `This report covers the ${UNIVERSES[universe].label} universe.\n\n`
     : "";
-  return `${SHARED_RULES}\n\n${scope}${TASKS[kind]}\n\nDATA:\n${payloadJson}`;
+  const task =
+    kind === "morning" && universe === "nifty500"
+      ? `${TASKS[kind]} In Cautions, mention that only the strongest candidates were checked in full, unless the scan note says the full-chart fallback was used.`
+      : TASKS[kind];
+  return `${SHARED_RULES}\n\n${scope}${task}\n\nDATA:\n${payloadJson}`;
 }
 
 /** Two-stage scan fields added to a Nifty 500 payload. */
@@ -63,7 +67,10 @@ function scanFields(ranking: Ranking): Record<string, unknown> {
     universeSize: ranking.universeSize ?? ranking.scanned,
     candidatesChecked: candidates,
     illiquid: ranking.illiquid ?? 0,
-    scanNote: `The first pass used closing prices only; the strongest ${candidates} stocks were checked in full.`,
+    scanNote: ranking.fallbackUsed
+      ? "The batch endpoint failed; full daily charts were used for the available symbols."
+      : `The first pass used closing prices only; the strongest ${candidates} stocks were checked in full.`,
+    fallbackUsed: ranking.fallbackUsed ?? false,
   };
 }
 

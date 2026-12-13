@@ -12,6 +12,8 @@ import { tradeCheck } from "../lib/tradeCheck.js";
 import { countToday, limits, logUsage } from "../lib/usage.js";
 import { fetchChart } from "../lib/yahoo.js";
 
+export const config = { maxDuration: 120 };
+
 const SYMBOL_RE = /^[A-Za-z0-9.^&-]{1,20}$/;
 const STOP_RULES = new Set(["or-mid", "or-low"]);
 const TARGETS = new Set([1, 1.5, 2]);

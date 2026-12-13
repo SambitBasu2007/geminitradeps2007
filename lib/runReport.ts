@@ -44,10 +44,10 @@ const PARTIAL_SHARE = 0.2;
 async function saveReport(
   client: SupabaseClient,
   row: Record<string, unknown>,
-  universe: Universe,
 ): Promise<void> {
-  const conflict = universe === "nifty500" ? "run_date,kind,universe" : "run_date,kind";
-  const { error } = await client.from("reports").upsert(row, { onConflict: conflict });
+  const { error } = await client
+    .from("reports")
+    .upsert(row, { onConflict: "run_date,kind,universe" });
   if (error) throw new Error(error.message);
 }
 
@@ -84,7 +84,6 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
         ai_text: null,
         ai_error: null,
       },
-      universe,
     );
     return { kind, runDate, status: "skipped", scanned: 0, unavailable: 0, aiOk: false };
   }
@@ -94,8 +93,8 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
       .from("reports")
       .select("status")
       .eq("run_date", runDate)
-      .eq("kind", kind);
-    if (universe === "nifty500") query = query.eq("universe", universe);
+      .eq("kind", kind)
+      .eq("universe", universe);
     const { data, error } = await query.maybeSingle();
     if (error) throw new Error(error.message);
 
@@ -110,6 +109,7 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   let stage1: Record<string, StockStats | null> = {};
   let budgetRanOut = false;
   let scanTimedOut = false;
+  let scanFallbackUsed = false;
   let universeSize = watchlist.length;
 
   if (universe === "nifty500") {
@@ -137,6 +137,7 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
     ranking = scan.ranking;
     stage1 = scan.stage1;
     scanTimedOut = scan.timedOut;
+    scanFallbackUsed = scan.fallbackUsed;
     universeSize = scan.ranking.universeSize ?? watchlist.length;
   } else {
     const symbols = [...INDICES.map((spec) => spec.symbol), ...watchlist];
@@ -186,8 +187,8 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
       .from("reports")
       .select("ranking")
       .eq("run_date", runDate)
-      .eq("kind", "morning");
-    if (universe === "nifty500") query = query.eq("universe", universe);
+      .eq("kind", "morning")
+      .eq("universe", universe);
     const { data, error } = await query.maybeSingle();
 
     if (error) {
@@ -201,11 +202,16 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
     }
   }
 
-  const noData = market.length === 0 && ranking.all.length === 0;
+  const hasStockData =
+    universe === "nifty500"
+      ? Object.values(stage1).some((stats) => stats !== null)
+      : ranking.all.length > 0;
+  const noData = market.length === 0 && !hasStockData;
   const unavailable = ranking.unavailable.length;
   const unavailableShare = universeSize > 0 ? unavailable / universeSize : 0;
   const partial =
-    !noData && (budgetRanOut || scanTimedOut || unavailableShare >= PARTIAL_SHARE);
+    !noData &&
+    (budgetRanOut || scanTimedOut || scanFallbackUsed || unavailableShare >= PARTIAL_SHARE);
   const status: ReportStatus = noData ? "failed" : partial ? "partial" : "ok";
 
   const notes: string[] = [];
@@ -214,6 +220,9 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   }
   if (budgetRanOut) notes.push("time budget ran out");
   if (scanTimedOut) notes.push("scan time budget ran out");
+  if (universe === "nifty500" && ranking.fallbackUsed) {
+    notes.push("batch scan fallback used");
+  }
   if (universe === "nifty500" && (ranking.illiquid ?? 0) > 0) {
     notes.push(`${ranking.illiquid} below the liquidity filter`);
   }
@@ -250,7 +259,6 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
       ai_text: aiText,
       ai_error: aiError,
     },
-    universe,
   );
 
   // Paper-trade settlement and cleanup belong to the Nifty 50 evening run only.

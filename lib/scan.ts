@@ -20,6 +20,7 @@ export interface ScanResult {
   ranking: Ranking;
   stage1: Record<string, StockStats | null>;
   timedOut: boolean;
+  fallbackUsed: boolean;
 }
 
 function selectCandidates(
@@ -71,7 +72,12 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
       statsBySymbol[symbols[i]!] = computeStock(chart.data.bars, chart.data.gmtoffset);
     }
     const ranking = buildRanking(statsBySymbol);
-    return { ranking: { ...ranking, universe: o.universe, universeSize: symbols.length }, stage1: statsBySymbol, timedOut };
+    return {
+      ranking: { ...ranking, universe: o.universe, universeSize: symbols.length },
+      stage1: statsBySymbol,
+      timedOut,
+      fallbackUsed: false,
+    };
   }
 
   const stage1Budget = Math.floor(budgetMs * STAGE1_SHARE);
@@ -81,6 +87,69 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
     { concurrency: 3, staggerMs: 200, budgetMs: stage1Budget },
   );
 
+  const minTradedValue = o.minTradedValue ?? 50_000_000;
+  if (
+    symbols.length > 0 &&
+    Object.keys(spark.series).length === 0 &&
+    (spark.failed.length > 0 || spark.timedOut)
+  ) {
+    const remaining = Math.max(0, budgetMs - (Date.now() - started));
+    const charts = await fetchMany(
+      symbols,
+      { range: "1y", interval: "1d" },
+      FETCH_CONCURRENCY,
+      remaining,
+    );
+    const stage1: Record<string, StockStats | null> = {};
+    const eligibleStats: Record<string, StockStats | null> = {};
+    const eligible = new Set<string>();
+    let illiquid = 0;
+    let chartTimedOut = false;
+
+    for (let i = 0; i < symbols.length; i++) {
+      const symbol = symbols[i]!;
+      const chart = charts[i];
+      if (!chart?.ok) {
+        stage1[symbol] = null;
+        if (chart?.error === "time budget") chartTimedOut = true;
+        continue;
+      }
+
+      const stats = computeStock(chart.data.bars, chart.data.gmtoffset);
+      stage1[symbol] = stats;
+      if (!stats) continue;
+
+      const last = chart.data.bars[chart.data.bars.length - 1];
+      const tradedValue = last ? last.c * last.v : Number.NaN;
+      if (Number.isFinite(tradedValue) && tradedValue >= minTradedValue) {
+        eligibleStats[symbol] = stats;
+        eligible.add(symbol);
+      } else {
+        illiquid++;
+      }
+    }
+
+    const candidateCount = clampCandidates(o.candidates ?? STAGE2_DEFAULT);
+    const candidates = selectCandidates(eligibleStats, eligible, candidateCount);
+    const candidateStats: Record<string, StockStats | null> = {};
+    for (const symbol of candidates) candidateStats[symbol] = eligibleStats[symbol] ?? null;
+    const base = buildRanking(candidateStats);
+    const unavailable = symbols.filter((symbol) => !stage1[symbol]);
+    const scanned = symbols.filter((symbol) => stage1[symbol]).length;
+    const ranking: Ranking = {
+      ...base,
+      unavailable,
+      scanned,
+      universe: "nifty500",
+      universeSize: symbols.length,
+      candidates: candidates.length,
+      illiquid,
+      fallbackUsed: true,
+    };
+    const timedOut = spark.timedOut || chartTimedOut;
+    return { ranking, stage1, timedOut, fallbackUsed: true };
+  }
+
   const stage1: Record<string, StockStats | null> = {};
   for (const symbol of symbols) {
     const series = spark.series[symbol];
@@ -89,7 +158,6 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
       : null;
   }
 
-  const minTradedValue = o.minTradedValue ?? 50_000_000;
   const eligible = new Set<string>();
   let illiquid = 0;
   for (const symbol of symbols) {
@@ -102,12 +170,14 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
       typeof price === "number" &&
       typeof volume === "number" &&
       Number.isFinite(price) &&
-      Number.isFinite(volume)
+      Number.isFinite(volume) &&
+      price >= 0 &&
+      volume >= 0 &&
+      price * volume >= minTradedValue
     ) {
-      if (price * volume >= minTradedValue) eligible.add(symbol);
-      else illiquid++;
-    } else {
       eligible.add(symbol);
+    } else {
+      illiquid++;
     }
   }
 
@@ -150,5 +220,5 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
     illiquid,
   };
 
-  return { ranking, stage1, timedOut };
+  return { ranking, stage1, timedOut, fallbackUsed: false };
 }

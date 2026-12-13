@@ -282,7 +282,12 @@ export async function fetchSparkMany(
   symbols: string[],
   opts: { range: string; interval: string },
   run: { concurrency?: number; staggerMs?: number; budgetMs: number },
-): Promise<{ series: Record<string, SparkSeries>; missing: string[]; timedOut: boolean }> {
+): Promise<{
+  series: Record<string, SparkSeries>;
+  missing: string[];
+  failed: string[];
+  timedOut: boolean;
+}> {
   const concurrency = Math.max(1, run.concurrency ?? 3);
   const staggerMs = run.staggerMs ?? 200;
   const budgetMs = run.budgetMs;
@@ -292,6 +297,7 @@ export async function fetchSparkMany(
   }
 
   const series: Record<string, SparkSeries> = {};
+  const failed: string[] = [];
   const started = Date.now();
   let next = 0;
   let timedOut = false;
@@ -312,6 +318,7 @@ export async function fetchSparkMany(
         result = await fetchSpark(batches[index]!, { range: "2y", interval: opts.interval });
       }
       if (result.ok) Object.assign(series, result.data);
+      else failed.push(...batches[index]!);
     }
   };
 
@@ -321,7 +328,7 @@ export async function fetchSparkMany(
   const missing = symbols.filter((symbol) => !(symbol in series));
   if (Date.now() - started > budgetMs) timedOut = true;
 
-  return { series, missing, timedOut };
+  return { series, missing, failed, timedOut };
 }
 
 /**

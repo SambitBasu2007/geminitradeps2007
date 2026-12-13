@@ -7,6 +7,9 @@ import { geminiConfigured } from "../lib/env.js";
 import { catchError, fail, noStore } from "../lib/http.js";
 import { holidaysConfigured } from "../lib/holidays.js";
 import { countToday, limits } from "../lib/usage.js";
+import type { Universe } from "../shared/types.js";
+
+export const config = { maxDuration: 120 };
 
 interface ReportHeader {
   run_date: string;
@@ -30,13 +33,13 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const client = serviceClient();
-    const latestFor = async (kind: "morning" | "evening", universe?: string) => {
+    const latestFor = async (kind: "morning" | "evening", universe: Universe) => {
       let query = client
         .from("reports")
         .select("run_date,status,created_at")
         .eq("kind", kind);
-      if (universe) query = query.eq("universe", universe);
       const { data, error } = await query
+        .eq("universe", universe)
         .order("run_date", { ascending: false })
         .limit(1)
         .maybeSingle();
@@ -45,8 +48,8 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     };
 
     const [morning, evening, morning500, evening500, universeSettings] = await Promise.all([
-      latestFor("morning"),
-      latestFor("evening"),
+      latestFor("morning", "nifty50"),
+      latestFor("evening", "nifty50"),
       latestFor("morning", "nifty500"),
       latestFor("evening", "nifty500"),
       loadUniverseSettings(client),

@@ -196,7 +196,7 @@ export function universeSettingsFromRow(
       150,
     ),
     nifty500MinTradedValue:
-      typeof minTraded === "number" && Number.isFinite(minTraded) && minTraded >= 0
+      typeof minTraded === "number" && Number.isSafeInteger(minTraded) && minTraded >= 0
         ? Math.floor(minTraded)
         : fallback.nifty500MinTradedValue,
   };
@@ -264,7 +264,7 @@ export function validateUniverseSettings(
   let minTraded = fallback.nifty500MinTradedValue;
   if (body.nifty500MinTradedValue !== undefined) {
     const value = body.nifty500MinTradedValue;
-    if (typeof value !== "number" || !Number.isInteger(value) || value < 0) {
+    if (typeof value !== "number" || !Number.isSafeInteger(value) || value < 0) {
       return { ok: false, error: "nifty500MinTradedValue must be a whole number of 0 or more" };
     }
     minTraded = value;

@@ -55,6 +55,8 @@ export interface Ranking {
   candidates?: number;
   /** Symbols excluded by the liquidity filter. */
   illiquid?: number;
+  /** True when the spark endpoint failed and full charts were used for all symbols. */
+  fallbackUsed?: boolean;
 }
 
 export interface IndexQuote {
