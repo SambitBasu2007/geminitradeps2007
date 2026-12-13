@@ -5,6 +5,7 @@ import { apiFetch, type StatusResponse } from "../api.js";
 import { checksCsv, downloadCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { dateLabel, shortSymbol } from "../fmt.js";
+import { scopedHash } from "../router.js";
 import {
   errorBox,
   label,
@@ -138,7 +139,7 @@ export function renderHistory(
       "History",
       "Reports and checks from the last 14 days. Older data is deleted automatically.",
       scopeTabs(universe, (next) => {
-        window.location.hash = next === "nifty500" ? "#/history?u=nifty500" : "#/history";
+        window.location.hash = scopedHash("history", next);
       }),
     ),
   );

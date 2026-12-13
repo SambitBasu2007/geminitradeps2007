@@ -8,6 +8,10 @@ export type Route = {
   checkId?: string;
 };
 
+export function scopedHash(page: "today" | "watchlist" | "history", universe: Universe): string {
+  return `#/${page}?u=${universe}`;
+}
+
 /** Turn a location hash into a route; unknown hashes fall back to Today. */
 export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, "");

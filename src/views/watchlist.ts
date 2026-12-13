@@ -8,6 +8,7 @@ import { downloadCsv, rankingCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { shortDate, timeIst } from "../fmt.js";
 import { togglePin } from "../pins.js";
+import { scopedHash } from "../router.js";
 import {
   errorBox,
   loading,
@@ -83,7 +84,7 @@ export function renderWatchlist(
       "Watchlist",
       "Every stock in your list, ranked by score.",
       scopeTabs(universe, (next) => {
-        window.location.hash = next === "nifty500" ? "#/watchlist?u=nifty500" : "#/watchlist";
+        window.location.hash = scopedHash("watchlist", next);
       }),
     ),
   );

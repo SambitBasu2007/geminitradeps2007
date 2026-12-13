@@ -5,6 +5,7 @@ import { UNIVERSES } from "../../lib/config.js";
 import { apiFetch, type AppSettings, type StatusResponse } from "../api.js";
 import { h, on, clear } from "../dom.js";
 import { dateLabel, level, pct, price, shortDate, shortSymbol, signClass, timeIst } from "../fmt.js";
+import { scopedHash } from "../router.js";
 import {
   errorBox,
   loading,
@@ -404,7 +405,7 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
   const scopeLabel = options.reportId
     ? h("span", { class: "small muted" }, UNIVERSES[universe].label)
     : scopeTabs(universe, (next) => {
-        window.location.hash = next === "nifty500" ? "#/today?u=nifty500" : "#/today";
+        window.location.hash = scopedHash("today", next);
       });
   main.append(
     pageHeadingWithScope(
