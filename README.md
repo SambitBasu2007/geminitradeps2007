@@ -25,7 +25,7 @@ flowchart LR
 
   subgraph Vercel["Vercel · server functions"]
     UserAPI["/api/check<br/>/api/rescan<br/>/api/status"]
-    CronAPI["/api/cron/morning<br/>/api/cron/evening"]
+    CronAPI["/api/cron/morning · evening<br/>/api/cron/morning-500 · evening-500"]
     Logic["lib/ domain logic<br/>market · ranking · risk · reports"]
     Gemini["lib/gemini.ts<br/>prompt request + retry/timeout"]
     UserAPI --> Logic
@@ -91,7 +91,7 @@ flowchart TD
 ## Folder map
 
 ```
-api/                 Vercel functions: health, status, check, rescan, cron/morning, cron/evening
+api/                 Vercel functions: health, status, check, rescan, and four cron routes
 lib/                 Pure market maths and server helpers, one concern per file
   indicators.ts      Daily bars -> StockStats (change, volume ratio, RSI, SMAs)
   score.ts           StockStats -> 0-100 strength score
@@ -163,7 +163,7 @@ only, never values.
 | `SUPABASE_SERVICE_ROLE_KEY` | server | none | Service client; writes reports and checks |
 | `GEMINI_API_KEY` | server | none | Gemini call |
 | `GEMINI_MODEL` | server | none | Gemini model name |
-| `CRON_SECRET` | server | none | Bearer secret for both cron routes |
+| `CRON_SECRET` | server | none | Bearer secret for all cron routes |
 | `ADMIN_EMAILS` | server | none | Comma-separated owner emails for `/api/admin-settings` |
 | `RETENTION_DAYS` | server | `14` (clamped 3-60) | Fallback cleanup window when `app_settings` cannot be read |
 | `CHECK_LIMIT_PER_DAY` | server | `30` | Per-user daily checks |
@@ -180,8 +180,10 @@ Per route:
 | Route | Reads |
 | --- | --- |
 | `GET /api/health` | none |
-| `GET /api/cron/morning` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `GET /api/cron/morning` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `RUN_500_WITH_50` |
 | `GET /api/cron/evening` | the same as morning, plus `RETENTION_DAYS` |
+| `GET /api/cron/morning-500` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `GET /api/cron/evening-500` | the same as morning-500 |
 | `POST /api/check` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CHECK_LIMIT_PER_DAY`, `EXPLAIN_LIMIT_PER_DAY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
 | `POST /api/rescan` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESCAN_LIMIT_PER_DAY` |
 | `GET /api/status` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAILS`, `RETENTION_DAYS`, and the three limit variables |
@@ -192,11 +194,13 @@ so every signed-in route needs them.
 
 ## Vercel Schedules
 
-`vercel.json` declares two static Vercel Schedules, using path targets to keep
+`vercel.json` declares four static Vercel Schedules, using path targets to keep
 the existing GET handlers:
 
 - `morning-report`: `/api/cron/morning` at `0 2 * * 1-5`
 - `evening-report`: `/api/cron/evening` at `0 11 * * 1-5`
+- `morning-report-500`: `/api/cron/morning-500` at `30 2 * * 1-5`
+- `evening-report-500`: `/api/cron/evening-500` at `30 11 * * 1-5`
 
 Schedules default to **UTC**. Both jobs are in India Standard Time
 (`UTC+05:30`, no daylight saving):
@@ -232,6 +236,8 @@ successful report.
 | `/api/health` | GET | anyone | Liveness check |
 | `/api/cron/morning` | GET | `CRON_SECRET` | Build and store the morning report |
 | `/api/cron/evening` | GET | `CRON_SECRET` | Build the evening report with the review, then clean up old rows |
+| `/api/cron/morning-500` | GET | `CRON_SECRET` | Build and store the Nifty 500 morning report |
+| `/api/cron/evening-500` | GET | `CRON_SECRET` | Build the Nifty 500 evening report with the review |
 | `/api/check` | POST | signed-in | One opening-range trade check, optional Gemini explain |
 | `/api/rescan` | POST | signed-in | Re-rank the watchlist; 10-minute in-memory cache |
 | `/api/status` | GET | signed-in | Latest report headers, configuration flags, retention, limits and per-user remaining counts |
@@ -364,13 +370,16 @@ has its own watchlist, morning and evening report, ranking and AI outlook.
 
 The two Nifty 500 jobs start half an hour after the Nifty 50 jobs, so they do
 not overlap. The `-500` routes and `/api/rescan` use a 300-second function
-duration.
+duration. The original morning and evening routes also use 300 seconds so the
+optional combined fallback can finish when enabled.
 
 **Two-stage scan.** Nifty 500 uses Yahoo's batch `spark` endpoint first
 (20 symbols per request, closing prices only, about 25 requests). A liquidity
 filter drops stocks whose last-session traded value is below the owner's
 minimum. The strongest candidates (default 100, 40 to 150) are then checked in
 full with daily charts. Nifty 50 is unchanged: one chart request per symbol.
+If Yahoo rejects both spark ranges, the scanner falls back to full charts for
+the list and marks that report partial.
 
 **Known weakness.** The first pass cannot see volume history, so a stock whose
 rank depends on a volume surge may fall outside the candidates. Raising the
@@ -400,7 +409,7 @@ and not financial advice.
 **Fallback.** If your Vercel plan refuses four schedules, set
 `RUN_500_WITH_50=true`, remove the two `-500` schedules from `vercel.json`, and
 redeploy. The Nifty 50 cron then runs the Nifty 500 report after its own, inside
-the same invocation.
+the same invocation, only when at least 150 seconds remain.
 
 ## Editing the holiday list
 

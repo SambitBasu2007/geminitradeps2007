@@ -673,7 +673,13 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           [values.minScoreHighlight, 0, 100, "0 to 100", "owner-highlight"],
           [values.explainLimitPerDay, 0, 30, "0 to 30", "owner-explains"],
           [values.nifty500Candidates, 40, 150, "40 to 150", "owner-500-candidates"],
-          [values.nifty500MinTradedValue, 0, 1_000_000_000_000, "0 or more", "owner-500-min-traded"],
+          [
+            values.nifty500MinTradedValue,
+            0,
+            Number.MAX_SAFE_INTEGER,
+            "0 or more",
+            "owner-500-min-traded",
+          ],
         ];
         const byId = new Map<string, ReturnType<typeof numberField>>([
           ["owner-retention", retention],
@@ -687,7 +693,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
 
         let valid = true;
         for (const [value, minimum, maximum, message, id] of limits) {
-          if (!Number.isInteger(value) || value < minimum || value > maximum) {
+          if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
             byId.get(id)!.error.textContent = `Enter a whole number from ${message}.`;
             valid = false;
           }

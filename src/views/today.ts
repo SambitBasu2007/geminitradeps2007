@@ -253,12 +253,16 @@ function drawReport(
       h(
         "p",
         { class: "small" },
-        `Scanned ${ranking.scanned} of ${total} stocks. The strongest ${candidates} were checked in full.`,
+        ranking.fallbackUsed
+          ? `Batch scan unavailable. Full daily charts were used for the available symbols (${ranking.scanned} of ${total}).`
+          : `Scanned ${ranking.scanned} of ${total} stocks. The strongest ${candidates} were checked in full.`,
       ),
       h(
         "p",
         { class: "small muted" },
-        `The first pass uses closing prices only; volume is checked for the strongest ${candidates}.`,
+        ranking.fallbackUsed
+          ? "This report used the full-chart fallback and is marked partial."
+          : `The first pass uses closing prices only; volume is checked for the strongest ${candidates}.`,
       ),
     );
     if ((ranking.illiquid ?? 0) > 0) {
@@ -325,7 +329,7 @@ function drawReport(
       h(
         "section",
         null,
-        h("h2", null, "Not scanned"),
+        h("h2", null, `Not scanned (${ranking.unavailable.length})`),
         h("p", null, shown.join(", ") + (more > 0 ? ` and ${more} more` : "")),
       ),
     );
@@ -391,18 +395,22 @@ function drawPair(
 export function renderToday(main: HTMLElement, client: SupabaseClient, options: TodayOptions = {}): void {
   const universe = options.universe ?? "nifty50";
   clear(main);
+  const backLink = options.backToHistory
+    ? h("a", { href: `#/history${universe === "nifty500" ? "?u=nifty500" : ""}` }, "Back to history")
+    : null;
   if (options.backToHistory) {
-    main.append(h("p", { class: "small back" }, h("a", { href: "#/history" }, "Back to history")));
+    main.append(h("p", { class: "small back" }, backLink));
   }
+  const scopeLabel = options.reportId
+    ? h("span", { class: "small muted" }, UNIVERSES[universe].label)
+    : scopeTabs(universe, (next) => {
+        window.location.hash = next === "nifty500" ? "#/today?u=nifty500" : "#/today";
+      });
   main.append(
     pageHeadingWithScope(
       "Today",
       "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions.",
-      options.reportId
-        ? h("span")
-        : scopeTabs(universe, (next) => {
-            window.location.hash = next === "nifty500" ? "#/today?u=nifty500" : "#/today";
-          }),
+      scopeLabel,
     ),
   );
 
@@ -425,7 +433,12 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
       ? Promise.all([getReport(client, options.reportId), settings, statusView]).then(
           ([report, saved, view]) => {
             if (!report) throw new Error("That report was not found.");
-            drawReport(body, report, saved?.pinned ?? [], view, report.universe ?? universe);
+            const reportUniverse = report.universe ?? universe;
+            scopeLabel.textContent = UNIVERSES[reportUniverse].label;
+            if (backLink) {
+              backLink.href = `#/history${reportUniverse === "nifty500" ? "?u=nifty500" : ""}`;
+            }
+            drawReport(body, report, saved?.pinned ?? [], view, reportUniverse);
           },
         )
       : Promise.all([getRecentReports(client, 40, universe), settings, statusView]).then(

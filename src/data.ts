@@ -83,10 +83,9 @@ export function getRecentReports(
     let query = client
       .from("reports")
       .select("*")
+      .eq("universe", universe)
       .order("run_date", { ascending: false })
       .limit(limit);
-    // Nifty 50 includes legacy rows that have no universe value yet.
-    if (universe === "nifty500") query = query.eq("universe", universe);
     const { data, error } = await query;
     if (error) fail(error);
 

@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { fetchChart } from "../lib/yahoo.js";
+import { fetchChart, fetchSparkMany } from "../lib/yahoo.js";
 
 const body = {
   chart: {
@@ -50,6 +50,50 @@ describe("fetchChart", () => {
     expect(result.data.bars[0]).toEqual({ t: 1000, o: 100, h: 100, l: 100, c: 100, v: 0 });
     expect(result.data.bars[1]).toEqual({ t: 3000, o: 102, h: 104, l: 100, c: 102, v: 600 });
     expect(result.data.bars[2]!.v).toBe(700);
+  });
+
+  describe("fetchSparkMany", () => {
+    it("limits requests to 20 symbols and falls back from 1y to 2y", async () => {
+      const calls: string[] = [];
+      vi.stubGlobal(
+        "fetch",
+        vi.fn(async (input: string | URL | Request) => {
+          const url = new URL(String(input));
+          calls.push(url.searchParams.get("range") ?? "");
+          if (calls.length === 1) return new Response("unsupported range", { status: 400 });
+
+          const symbols = url.searchParams.get("symbols")!.split(",");
+          expect(symbols.length).toBeLessThanOrEqual(20);
+          return jsonResponse({
+            spark: {
+              result: symbols.map((symbol) => ({
+                symbol,
+                response: [
+                  {
+                    meta: { gmtoffset: 19_800, regularMarketPrice: 100, regularMarketVolume: 1_000 },
+                    timestamp: [1, 2],
+                    indicators: { quote: [{ close: [99, 100] }] },
+                  },
+                ],
+              })),
+            },
+          });
+        }),
+      );
+
+      const symbols = Array.from({ length: 41 }, (_, i) => `S${i}.NS`);
+      const result = await fetchSparkMany(
+        symbols,
+        { range: "1y", interval: "1d" },
+        { concurrency: 1, staggerMs: 0, budgetMs: 10_000 },
+      );
+
+      expect(result.series["S40.NS"]).toBeDefined();
+      expect(result.missing).toEqual([]);
+      expect(result.failed).toEqual([]);
+      expect(calls.slice(0, 2)).toEqual(["1y", "2y"]);
+      expect(calls).toHaveLength(4);
+    });
   });
 
   it("retries a 429 and succeeds", async () => {

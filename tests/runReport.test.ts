@@ -10,13 +10,16 @@ vi.mock("../lib/db.js", async (importOriginal) => {
   return { ...actual, serviceClient: () => h.client };
 });
 
-const y = vi.hoisted(() => ({ fetchMany: vi.fn() }));
-vi.mock("../lib/yahoo.js", () => ({ fetchMany: y.fetchMany }));
+const y = vi.hoisted(() => ({ fetchMany: vi.fn(), fetchSparkMany: vi.fn() }));
+vi.mock("../lib/yahoo.js", () => ({
+  fetchMany: y.fetchMany,
+  fetchSparkMany: y.fetchSparkMany,
+}));
 
 const g = vi.hoisted(() => ({ generateText: vi.fn() }));
 vi.mock("../lib/gemini.js", () => ({ generateText: g.generateText }));
 
-import { clearAppSettingsCache } from "../lib/appSettings.js";
+import { clearAppSettingsCache, clearUniverseSettingsCache } from "../lib/appSettings.js";
 import { runReport } from "../lib/runReport.js";
 
 const DATE = "2026-12-10";
@@ -45,9 +48,11 @@ function seedRanking(): Ranking {
 
 beforeEach(() => {
   clearAppSettingsCache();
+  clearUniverseSettingsCache();
   state = makeState({ watchlist: ["AAA.NS", "BBB.NS"] });
   h.client = makeClient(state);
   y.fetchMany.mockReset();
+  y.fetchSparkMany.mockReset();
   g.generateText.mockReset();
   g.generateText.mockResolvedValue({ ok: true, data: "ai note" });
 });
@@ -91,6 +96,64 @@ describe("runReport", () => {
     const forced = await runReport("morning", { now: MORNING_NOW, force: true });
     expect(forced).toMatchObject({ status: "ok", runDate: DATE });
     expect(y.fetchMany).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps same-day reports separate by universe", async () => {
+    state.watchlist = ["AAA.NS"];
+    y.fetchMany.mockImplementation(async (symbols: string[]) =>
+      symbols.map((symbol) => chartResult(symbol, 100, DATE)),
+    );
+    const first = Math.floor(Date.parse(`${DATE}T10:00:00+05:30`) / 1000);
+    y.fetchSparkMany.mockResolvedValue({
+      series: {
+        "AAA.NS": {
+          symbol: "AAA.NS",
+          gmtoffset: 19_800,
+          t: [first - 86_400, first],
+          c: [99, 100],
+          regularMarketPrice: 100,
+          regularMarketVolume: 1_000_000,
+        },
+      },
+      missing: [],
+      failed: [],
+      timedOut: false,
+    });
+
+    await runReport("morning", { now: MORNING_NOW });
+    await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
+
+    expect(state.reports.map((row) => row.universe)).toEqual(["nifty50", "nifty500"]);
+  });
+
+  it("skips a disabled Nifty 500 report without writing", async () => {
+    state.appSettings = { nifty500_enabled: false };
+
+    await expect(
+      runReport("morning", { now: MORNING_NOW, universe: "nifty500" }),
+    ).resolves.toEqual({ skipped: "Nifty 500 turned off" });
+    expect(state.reports).toEqual([]);
+    expect(y.fetchMany).not.toHaveBeenCalled();
+    expect(y.fetchSparkMany).not.toHaveBeenCalled();
+  });
+
+  it("marks the chart fallback partial even when only illiquid stock data remains", async () => {
+    state.watchlist = ["AAA.NS"];
+    y.fetchSparkMany.mockResolvedValue({
+      series: {},
+      missing: ["AAA.NS"],
+      failed: ["AAA.NS"],
+      timedOut: false,
+    });
+    y.fetchMany.mockImplementation(async (symbols: string[]) =>
+      symbols.map((symbol) => (symbol.startsWith("^") ? failed() : chartResult(symbol, 100, DATE))),
+    );
+
+    const result = await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
+
+    expect(result).toMatchObject({ status: "partial", scanned: 1, unavailable: 0 });
+    expect(state.reports[0]).toMatchObject({ status: "partial" });
+    expect(state.reports[0]?.note).toContain("batch scan fallback used");
   });
 
   it("marks a run partial when 12 of 50 symbols are missing", async () => {

@@ -84,6 +84,8 @@ function mount(client: SupabaseClient): void {
   let route: Route = { page: "today", universe: "nifty50" };
   const SCOPED = new Set(["today", "watchlist", "history"]);
   let remembered: Universe = "nifty50";
+  const usesUniverse = (value: Route): boolean =>
+    SCOPED.has(value.page) && !(value.page === "history" && value.checkId);
   try {
     const stored = window.sessionStorage.getItem("ndd-universe");
     if (stored === "nifty500") remembered = "nifty500";
@@ -106,7 +108,7 @@ function mount(client: SupabaseClient): void {
         );
       }
     }
-    const scope = route.universe === "nifty500" ? " · Nifty 500" : "";
+    const scope = usesUniverse(route) && route.universe === "nifty500" ? " · Nifty 500" : "";
     document.title = `${routeTitle(route)}${scope} · NSE Day-Trader Desk`;
 
     if (!signedIn || !user) {
@@ -120,12 +122,12 @@ function mount(client: SupabaseClient): void {
   };
 
   startRouter((next) => {
-    if (SCOPED.has(next.page) && !window.location.hash.includes("u=") && remembered === "nifty500") {
+    if (usesUniverse(next) && !window.location.hash.includes("u=") && remembered === "nifty500") {
       window.location.hash = `#/${next.page}?u=nifty500`;
       return;
     }
     route = next;
-    if (SCOPED.has(next.page)) {
+    if (usesUniverse(next)) {
       remembered = next.universe;
       try {
         window.sessionStorage.setItem("ndd-universe", next.universe);
@@ -173,12 +175,13 @@ function renderRoute(
       return;
     case "history":
       if (route.checkId) {
-        renderCheckDetail(main, client, route.checkId);
+        renderCheckDetail(main, client, route.checkId, route.universe);
       } else if (route.reportId) {
         renderToday(main, client, {
           reportId: route.reportId,
           backToHistory: true,
           userId: user.id,
+          universe: route.universe,
         });
       } else {
         renderHistory(main, client, user.id, route.universe);

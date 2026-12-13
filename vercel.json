@@ -21,9 +21,5 @@
       "path": "/api/cron/evening-500",
       "requestMethod": "GET"
     }
-  },
-  "functions": {
-    "api/**/*.ts": { "maxDuration": 120 },
-    "api/rescan.ts": { "maxDuration": 300 }
   }
 }

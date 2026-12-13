@@ -19,9 +19,9 @@ export function parseRoute(hash: string): Route {
 
   const page = parts[0];
   if (page === "watchlist") return { page: "watchlist", universe };
-  if (page === "check") return { page: "check", universe };
-  if (page === "journal") return { page: "journal", universe };
-  if (page === "settings") return { page: "settings", universe };
+  if (page === "check") return { page: "check", universe: DEFAULT_UNIVERSE };
+  if (page === "journal") return { page: "journal", universe: DEFAULT_UNIVERSE };
+  if (page === "settings") return { page: "settings", universe: DEFAULT_UNIVERSE };
 
   if (page === "history") {
     if (parts[1] === "check" && parts[2]) return { page: "history", universe, checkId: parts[2] };

@@ -2,11 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Ranking, ReportContent, StockStats } from "../shared/types.js";
 import { clampCandidates, isUniverse, UNIVERSES } from "../lib/config.js";
 import { computeStock, computeStockFromCloses } from "../lib/indicators.js";
+import { buildPrompt } from "../lib/prompts.js";
 import { reportToText } from "../lib/reportText.js";
 import { fetchSpark } from "../lib/yahoo.js";
 import { parseRoute } from "../src/router.js";
+import { getRecentReports } from "../src/data.js";
+import { makeClient, makeState } from "./helpers/fakeSupabase.js";
+import { loadWatchlist } from "../lib/db.js";
+import { NIFTY500 } from "../lib/nifty500List.js";
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
 
@@ -18,6 +24,24 @@ describe("universe config", () => {
     expect(isUniverse(null)).toBe(false);
     expect(UNIVERSES.nifty50.maxSymbols).toBe(60);
     expect(UNIVERSES.nifty500.twoStage).toBe(true);
+  });
+
+  describe("Nifty 500 watchlist loading", () => {
+    it("falls back to the generated list on read failure and enforces the cap", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const fallback = await loadWatchlist(
+        makeClient(makeState({ failWatchlist: true })),
+        "nifty500",
+      );
+      expect(fallback).toEqual(NIFTY500);
+
+      const oversized = Array.from({ length: 700 }, (_, i) => `S${i}.NS`);
+      const capped = await loadWatchlist(
+        makeClient(makeState({ watchlist: oversized })),
+        "nifty500",
+      );
+      expect(capped).toHaveLength(600);
+    });
   });
 
   it("clamps the candidate count to 40-150", () => {
@@ -136,7 +160,32 @@ describe("Nifty 500 report text", () => {
     const text = reportToText("morning", "2026-12-10", content, "nifty500");
 
     expect(text.startsWith("MORNING REPORT 2026-12-10 (Nifty 500)")).toBe(true);
+    expect(text).toContain("SCANNED 500 stocks: 487 ok, 0 unavailable");
     expect(text).toContain("13 below the liquidity filter. The strongest 100 were checked in full.");
+  });
+
+  it("infers the scope label and describes full-chart fallback", () => {
+    const ranking: Ranking = {
+      all: [],
+      unavailable: ["AAA.NS"],
+      scanned: 9,
+      weakDay: false,
+      bestScore: null,
+      universe: "nifty500",
+      universeSize: 10,
+      illiquid: 2,
+      fallbackUsed: true,
+    };
+    const text = reportToText("morning", "2026-12-10", {
+      market: null,
+      ranking,
+      review: null,
+      aiText: null,
+    });
+
+    expect(text).toContain("MORNING REPORT 2026-12-10 (Nifty 500)");
+    expect(text).toContain("SCANNED 10 stocks: 9 ok, 1 unavailable");
+    expect(text).toContain("Full charts were used for the available symbols.");
   });
 
   it("keeps the Nifty 50 header unchanged", () => {
@@ -167,5 +216,32 @@ describe("scope routing", () => {
     expect(parseRoute("#/history?u=bogus").universe).toBe("nifty50");
     expect(parseRoute("#/history?u=nifty500").page).toBe("history");
     expect(parseRoute("#/history/abc").reportId).toBe("abc");
+    expect(parseRoute("#/check?symbol=TCS.NS&u=nifty500").universe).toBe("nifty50");
+    expect(parseRoute("#/settings?u=nifty500").universe).toBe("nifty50");
+    expect(parseRoute("#/history/check/abc?u=nifty500").checkId).toBe("abc");
+  });
+
+  it("filters report reads by universe", async () => {
+    const state = makeState({
+      reports: [
+        { run_date: "2026-12-10", kind: "morning", universe: "nifty50", status: "ok" },
+        { run_date: "2026-12-10", kind: "morning", universe: "nifty500", status: "ok" },
+      ],
+    });
+    const client = makeClient(state);
+
+    const fifty = await getRecentReports(client, 10, "nifty50");
+    const fiveHundred = await getRecentReports(client, 10, "nifty500");
+
+    expect(fifty.map((report) => report.universe)).toEqual(["nifty50"]);
+    expect(fiveHundred.map((report) => report.universe)).toEqual(["nifty500"]);
+  });
+});
+
+describe("Nifty 500 prompt", () => {
+  it("asks the morning cautions section to explain the candidate limit", () => {
+    expect(buildPrompt("morning", "{}", "nifty500")).toContain(
+      "mention that only the strongest candidates were checked in full",
+    );
   });
 });

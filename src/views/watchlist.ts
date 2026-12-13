@@ -164,7 +164,7 @@ export function renderWatchlist(
       const left = universe === "nifty500" ? Math.floor(rescanLeft / rescanCost) : rescanLeft;
       const label = universe === "nifty500" ? "Rescan Nifty 500" : "Rescan now";
       rescanButton.textContent = busy ? "Working…" : `${label} (${left} left today)`;
-      rescanButton.disabled = busy || rescanLeft <= 0;
+      rescanButton.disabled = busy || rescanLeft < rescanCost;
     };
 
     const changePin = (symbol: string, button: HTMLButtonElement): void => {
