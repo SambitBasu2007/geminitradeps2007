@@ -15,6 +15,9 @@ export interface Chart {
 
 export type Fetched<T> = { ok: true; data: T } | { ok: false; error: string };
 
+/** Stock universe id, used by both server and browser. */
+export type Universe = "nifty50" | "nifty500";
+
 export interface StockStats {
   close: number;
   chgPct: number;
@@ -26,6 +29,8 @@ export interface StockStats {
   sma200?: number;
   fromHigh20?: number;
   asOf: string;
+  /** True when only closing prices were used (the Nifty 500 first pass). */
+  closeOnly?: boolean;
 }
 
 export interface RankedStock {
@@ -42,6 +47,14 @@ export interface Ranking {
   scanned: number;
   weakDay: boolean;
   bestScore: number | null;
+  /** Set for a two-stage Nifty 500 scan. */
+  universe?: Universe;
+  /** Symbols requested in the scan. */
+  universeSize?: number;
+  /** Symbols checked in full in Stage 2. */
+  candidates?: number;
+  /** Symbols excluded by the liquidity filter. */
+  illiquid?: number;
 }
 
 export interface IndexQuote {
