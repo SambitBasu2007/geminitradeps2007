@@ -24,7 +24,6 @@
   },
   "functions": {
     "api/**/*.ts": { "maxDuration": 120 },
-    "api/cron/*.ts": { "maxDuration": 300 },
     "api/rescan.ts": { "maxDuration": 300 }
   }
 }
