@@ -1,4 +1,11 @@
-import type { IndexQuote, RankedStock, Ranking, ReportContent, Review } from "../shared/types.js";
+import type {
+  IndexQuote,
+  RankedStock,
+  Ranking,
+  ReportContent,
+  Review,
+  Universe,
+} from "../shared/types.js";
 import { INDICES } from "./config.js";
 
 export type ReportKind = "morning" | "evening";
@@ -50,17 +57,30 @@ function reviewBlock(review: Review): string[] {
  * The plain text behind "Copy as text". Mirrors plain_report/ranked_lines in
  * the Python pack, with one block per section.
  */
-export function reportToText(kind: ReportKind, runDate: string, report: ReportContent): string {
+export function reportToText(
+  kind: ReportKind,
+  runDate: string,
+  report: ReportContent,
+  universe?: Universe,
+): string {
   const { market, ranking, review, aiText } = report;
   const blocks: string[] = [];
 
-  blocks.push(`${kind === "morning" ? "MORNING" : "EVENING"} REPORT ${runDate}`);
+  const label = universe === "nifty500" ? " (Nifty 500)" : "";
+  blocks.push(`${kind === "morning" ? "MORNING" : "EVENING"} REPORT ${runDate}${label}`);
 
   blocks.push(INDICES.map((spec) => indexLine(spec, market)).join("\n"));
 
   blocks.push(`AI OUTLOOK\n${aiText ?? "AI outlook unavailable."}`);
 
   const scan = [`SCANNED ${ranking.scanned} stocks: ${ranking.all.length} ok, ${ranking.unavailable.length} unavailable`];
+  if (ranking.universe === "nifty500") {
+    const illiquid = ranking.illiquid ?? 0;
+    const candidates = ranking.candidates ?? ranking.all.length;
+    scan.push(
+      `${illiquid} below the liquidity filter. The strongest ${candidates} were checked in full.`,
+    );
+  }
   if (ranking.weakDay) {
     scan.push(`Weak day: the best score is only ${ranking.bestScore ?? 0}/100. Treat the list with extra caution.`);
   }

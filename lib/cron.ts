@@ -1,5 +1,7 @@
 import { timingSafeEqual } from "node:crypto";
 import type { VercelRequest, VercelResponse } from "@vercel/node";
+import type { Universe } from "../shared/types.js";
+import { DEFAULT_UNIVERSE } from "./config.js";
 import { catchError, fail, noStore } from "./http.js";
 import { runReport, type ReportKind } from "./runReport.js";
 
@@ -25,6 +27,7 @@ export async function handleCron(
   kind: ReportKind,
   req: VercelRequest,
   res: VercelResponse,
+  universe: Universe = DEFAULT_UNIVERSE,
 ): Promise<void> {
   noStore(res);
 
@@ -39,8 +42,25 @@ export async function handleCron(
   }
 
   try {
+    const startedAt = Date.now();
     const force = req.query.force === "1";
-    const summary = await runReport(kind, { force, now: Date.now() });
+    const base = { force, now: Date.now() };
+    const summary = await runReport(kind, universe === DEFAULT_UNIVERSE ? base : { ...base, universe });
+
+    // Optional fallback for plans with too few schedules: run the Nifty 500
+    // report in the same invocation, only when enough time remains.
+    if (
+      universe === DEFAULT_UNIVERSE &&
+      process.env.RUN_500_WITH_50 === "true" &&
+      Date.now() - startedAt < 150_000
+    ) {
+      try {
+        await runReport(kind, { ...base, now: Date.now(), universe: "nifty500" });
+      } catch (error) {
+        console.error(error instanceof Error ? error.message : "Nifty 500 fallback failed");
+      }
+    }
+
     noStore(res);
     res.status(200).json(summary);
   } catch (error) {

@@ -1,6 +1,6 @@
 import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { isAdmin } from "../lib/admin.js";
-import { loadAppSettings } from "../lib/appSettings.js";
+import { loadAppSettings, loadUniverseSettings } from "../lib/appSettings.js";
 import { requireUser } from "../lib/auth.js";
 import { serviceClient } from "../lib/db.js";
 import { geminiConfigured } from "../lib/env.js";
@@ -30,19 +30,27 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const client = serviceClient();
-    const [morning, evening] = await Promise.all(
-      (["morning", "evening"] as const).map(async (kind) => {
-        const { data, error } = await client
-          .from("reports")
-          .select("run_date,status,created_at")
-          .eq("kind", kind)
-          .order("run_date", { ascending: false })
-          .limit(1)
-          .maybeSingle();
-        if (error) throw new Error(error.message);
-        return (data as ReportHeader | null) ?? null;
-      }),
-    );
+    const latestFor = async (kind: "morning" | "evening", universe?: string) => {
+      let query = client
+        .from("reports")
+        .select("run_date,status,created_at")
+        .eq("kind", kind);
+      if (universe) query = query.eq("universe", universe);
+      const { data, error } = await query
+        .order("run_date", { ascending: false })
+        .limit(1)
+        .maybeSingle();
+      if (error) throw new Error(error.message);
+      return (data as ReportHeader | null) ?? null;
+    };
+
+    const [morning, evening, morning500, evening500, universeSettings] = await Promise.all([
+      latestFor("morning"),
+      latestFor("evening"),
+      latestFor("morning", "nifty500"),
+      latestFor("evening", "nifty500"),
+      loadUniverseSettings(client),
+    ]);
 
     const app = await loadAppSettings(client);
     const daily = limits(app.explainLimitPerDay);
@@ -55,6 +63,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     res.status(200).json({
       morning,
       evening,
+      morning500,
+      evening500,
+      nifty500Enabled: universeSettings.nifty500Enabled,
+      universeSettings,
       holidaysConfigured: holidaysConfigured(),
       geminiConfigured: geminiConfigured(),
       retentionDays: app.retentionDays,

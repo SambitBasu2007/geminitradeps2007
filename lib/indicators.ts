@@ -56,6 +56,39 @@ export function rsi14(closes: number[]): number | undefined {
  * `offsetSec` is the market's local offset used for `asOf`; it defaults to IST
  * and callers pass the chart's meta.gmtoffset for other markets.
  */
+/**
+ * Summary stats from closing prices only (the Nifty 500 first pass). The maths
+ * match computeStock for change, 5-day change, RSI and the SMAs. Volume is
+ * absent, `fromHigh20` uses the highest close, and `closeOnly` is set.
+ */
+export function computeStockFromCloses(
+  t: number[],
+  c: (number | null)[],
+  gmtoffset: number = IST_OFFSET_SEC,
+): StockStats | null {
+  const bars: Bar[] = [];
+  const count = Math.min(t.length, c.length);
+  for (let i = 0; i < count; i++) {
+    const close = c[i];
+    if (typeof close !== "number" || !Number.isFinite(close)) continue;
+    const stamp = t[i];
+    bars.push({
+      t: typeof stamp === "number" && Number.isFinite(stamp) ? stamp : 0,
+      o: close,
+      h: close,
+      l: close,
+      c: close,
+      v: 0,
+    });
+  }
+
+  const stats = computeStock(bars, gmtoffset);
+  if (!stats) return null;
+  delete stats.volX;
+  stats.closeOnly = true;
+  return stats;
+}
+
 export function computeStock(bars: Bar[], offsetSec: number = IST_OFFSET_SEC): StockStats | null {
   const pts: Bar[] = [];
   for (const bar of bars) {
