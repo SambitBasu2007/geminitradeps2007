@@ -145,6 +145,192 @@ export async function fetchChart(
   return { ok: false, error: lastError };
 }
 
+/** One symbol's closes from the batch 'spark' endpoint. */
+export interface SparkSeries {
+  symbol: string;
+  gmtoffset: number;
+  t: number[];
+  c: (number | null)[];
+  regularMarketPrice?: number;
+  regularMarketVolume?: number;
+}
+
+interface SparkResult {
+  symbol?: string;
+  response?: Array<{
+    meta?: {
+      symbol?: string;
+      gmtoffset?: number;
+      regularMarketPrice?: number;
+      regularMarketVolume?: number;
+    };
+    timestamp?: (number | null)[];
+    indicators?: { quote?: Array<{ close?: (number | null)[] }> };
+  }>;
+}
+
+interface SparkBody {
+  spark?: {
+    result?: SparkResult[] | null;
+    error?: { code?: string | null; description?: string | null } | null;
+  } | null;
+}
+
+const SPARK_BATCH = 20;
+
+/** Turn one spark body into series keyed by symbol. */
+function parseSpark(body: unknown): Record<string, SparkSeries> {
+  const result = (body as SparkBody | null)?.spark?.result;
+  const series: Record<string, SparkSeries> = {};
+  if (!Array.isArray(result)) return series;
+
+  for (const item of result) {
+    const response = item.response?.[0];
+    const symbol = item.symbol ?? response?.meta?.symbol;
+    if (!symbol || !response) continue;
+    const timestamps = response.timestamp ?? [];
+    const closes = response.indicators?.quote?.[0]?.close ?? [];
+    if (timestamps.length === 0) continue;
+
+    series[symbol] = {
+      symbol,
+      gmtoffset: numOr(response.meta?.gmtoffset, 0),
+      t: timestamps.map((t) => (typeof t === "number" && Number.isFinite(t) ? t : 0)),
+      c: closes.map((c) => (typeof c === "number" && Number.isFinite(c) ? c : null)),
+      regularMarketPrice:
+        typeof response.meta?.regularMarketPrice === "number"
+          ? response.meta.regularMarketPrice
+          : undefined,
+      regularMarketVolume:
+        typeof response.meta?.regularMarketVolume === "number"
+          ? response.meta.regularMarketVolume
+          : undefined,
+    };
+  }
+
+  return series;
+}
+
+/**
+ * One batch spark request for up to 20 symbols. Same headers, timeout and
+ * retry rules as fetchChart; never throws.
+ */
+export async function fetchSpark(
+  symbols: string[],
+  opts: { range: string; interval: string },
+): Promise<Fetched<Record<string, SparkSeries>>> {
+  if (symbols.length === 0) return { ok: true, data: {} };
+  if (symbols.length > SPARK_BATCH) return { ok: false, error: "batch too large" };
+
+  const params = new URLSearchParams({
+    symbols: symbols.map((symbol) => symbol).join(","),
+    range: opts.range,
+    interval: opts.interval,
+  });
+  const url = `https://query1.finance.yahoo.com/v7/finance/spark?${params.toString()}`;
+
+  let lastError = "request failed";
+
+  for (let attempt = 0; attempt <= RETRIES; attempt++) {
+    if (attempt > 0) await sleep(BACKOFF_MS);
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), TIMEOUT_MS);
+
+    try {
+      const response = await fetch(url, {
+        signal: controller.signal,
+        headers: {
+          "User-Agent": USER_AGENT,
+          Accept: "application/json",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
+
+      if (response.status === 429 || response.status >= 500) {
+        lastError = `HTTP ${response.status}`;
+        continue;
+      }
+      if (!response.ok) {
+        lastError = `HTTP ${response.status}`;
+        break;
+      }
+
+      const parsed = parseSpark(await response.json());
+      if (Object.keys(parsed).length === 0) {
+        lastError = "empty result";
+        continue;
+      }
+      return { ok: true, data: parsed };
+    } catch {
+      lastError = controller.signal.aborted ? "timeout" : "network error";
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  return { ok: false, error: lastError };
+}
+
+/**
+ * Batch spark fetch for a whole universe. Splits into 20-symbol requests with
+ * bounded concurrency, a small stagger and an overall time budget. Symbols
+ * Yahoo does not know are reported as `missing`; a run that hit the budget is
+ * reported as `timedOut`.
+ */
+export async function fetchSparkMany(
+  symbols: string[],
+  opts: { range: string; interval: string },
+  run: { concurrency?: number; staggerMs?: number; budgetMs: number },
+): Promise<{
+  series: Record<string, SparkSeries>;
+  missing: string[];
+  failed: string[];
+  timedOut: boolean;
+}> {
+  const concurrency = Math.max(1, run.concurrency ?? 3);
+  const staggerMs = run.staggerMs ?? 200;
+  const budgetMs = run.budgetMs;
+  const batches: string[][] = [];
+  for (let i = 0; i < symbols.length; i += SPARK_BATCH) {
+    batches.push(symbols.slice(i, i + SPARK_BATCH));
+  }
+
+  const series: Record<string, SparkSeries> = {};
+  const failed: string[] = [];
+  const started = Date.now();
+  let next = 0;
+  let timedOut = false;
+
+  const worker = async (): Promise<void> => {
+    while (true) {
+      const index = next++;
+      if (index >= batches.length) return;
+      if (Date.now() - started > budgetMs) {
+        timedOut = true;
+        return;
+      }
+      if (index > 0) await sleep(staggerMs);
+
+      const range = opts.range;
+      let result = await fetchSpark(batches[index]!, { range, interval: opts.interval });
+      if (!result.ok && range === "1y") {
+        result = await fetchSpark(batches[index]!, { range: "2y", interval: opts.interval });
+      }
+      if (result.ok) Object.assign(series, result.data);
+      else failed.push(...batches[index]!);
+    }
+  };
+
+  const workers = Math.min(concurrency, batches.length);
+  await Promise.all(Array.from({ length: workers }, () => worker()));
+
+  const missing = symbols.filter((symbol) => !(symbol in series));
+  if (Date.now() - started > budgetMs) timedOut = true;
+
+  return { series, missing, failed, timedOut };
+}
+
 /**
  * Fetch many symbols with bounded concurrency, a small stagger between starts
  * and an overall time budget. Results come back in input order; anything not

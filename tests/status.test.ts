@@ -43,8 +43,10 @@ describe("GET /api/status", () => {
   it("returns the latest headers, configuration flags and limits", async () => {
     state.reports.push(
       { run_date: "2026-12-09", kind: "morning", status: "ok", created_at: "2026-12-09T02:00:00Z" },
-      { run_date: "2026-12-10", kind: "morning", status: "partial", created_at: "2026-12-10T02:00:00Z" },
+      { run_date: "2026-12-10", kind: "morning", universe: "nifty50", status: "partial", created_at: "2026-12-10T02:00:00Z" },
       { run_date: "2026-12-09", kind: "evening", status: "ok", created_at: "2026-12-09T12:00:00Z" },
+      { run_date: "2026-12-11", kind: "morning", universe: "nifty500", status: "ok", created_at: "2026-12-11T02:00:00Z" },
+      { run_date: "2026-12-11", kind: "evening", universe: "nifty500", status: "partial", created_at: "2026-12-11T12:00:00Z" },
     );
     const res = makeRes();
 
@@ -55,6 +57,8 @@ describe("GET /api/status", () => {
     expect(res.body).toMatchObject({
       morning: { run_date: "2026-12-10", status: "partial" },
       evening: { run_date: "2026-12-09", status: "ok" },
+      morning500: { run_date: "2026-12-11", status: "ok" },
+      evening500: { run_date: "2026-12-11", status: "partial" },
       holidaysConfigured: false,
       geminiConfigured: false,
       retentionDays: 14,

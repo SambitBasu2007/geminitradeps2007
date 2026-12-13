@@ -1,30 +1,35 @@
-export type Route =
-  | { page: "today" }
-  | { page: "watchlist" }
-  | { page: "check" }
-  | { page: "journal" }
-  | { page: "history"; reportId?: string; checkId?: string }
-  | { page: "settings" };
+import { DEFAULT_UNIVERSE, isUniverse } from "../lib/config.js";
+import type { Universe } from "../shared/types.js";
+
+export type Route = {
+  page: "today" | "watchlist" | "check" | "journal" | "history" | "settings";
+  universe: Universe;
+  reportId?: string;
+  checkId?: string;
+};
 
 /** Turn a location hash into a route; unknown hashes fall back to Today. */
-function parseRoute(hash: string): Route {
+export function parseRoute(hash: string): Route {
   const raw = hash.replace(/^#/, "");
-  const path = raw.split("?")[0] ?? "";
-  const parts = path.split("/").filter(Boolean);
+  const [pathPart = "", queryPart = ""] = raw.split("?");
+  const parts = pathPart.split("/").filter(Boolean);
+  const params = new URLSearchParams(queryPart);
+  const requested = params.get("u");
+  const universe: Universe = isUniverse(requested) ? requested : DEFAULT_UNIVERSE;
 
   const page = parts[0];
-  if (page === "watchlist") return { page: "watchlist" };
-  if (page === "check") return { page: "check" };
-  if (page === "journal") return { page: "journal" };
-  if (page === "settings") return { page: "settings" };
+  if (page === "watchlist") return { page: "watchlist", universe };
+  if (page === "check") return { page: "check", universe: DEFAULT_UNIVERSE };
+  if (page === "journal") return { page: "journal", universe: DEFAULT_UNIVERSE };
+  if (page === "settings") return { page: "settings", universe: DEFAULT_UNIVERSE };
 
   if (page === "history") {
-    if (parts[1] === "check" && parts[2]) return { page: "history", checkId: parts[2] };
-    if (parts[1]) return { page: "history", reportId: parts[1] };
-    return { page: "history" };
+    if (parts[1] === "check" && parts[2]) return { page: "history", universe, checkId: parts[2] };
+    if (parts[1]) return { page: "history", universe, reportId: parts[1] };
+    return { page: "history", universe };
   }
 
-  return { page: "today" };
+  return { page: "today", universe };
 }
 
 /** Short page name used for document.title and the navigation link. */

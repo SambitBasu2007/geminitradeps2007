@@ -1,13 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { RankedStock, Ranking } from "../../shared/types.js";
+import type { RankedStock, Ranking, Universe } from "../../shared/types.js";
 import { istDate } from "../../lib/time.js";
+import { UNIVERSES } from "../../lib/config.js";
 import { apiFetch, type RescanResponse, type StatusResponse } from "../api.js";
 import { invalidateCache } from "../cache.js";
 import { downloadCsv, rankingCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { shortDate, timeIst } from "../fmt.js";
 import { togglePin } from "../pins.js";
-import { errorBox, loading, pageHeading, stockRow } from "../ui.js";
+import {
+  errorBox,
+  loading,
+  notice,
+  pageHeadingWithScope,
+  scopeTabs,
+  stockRow,
+} from "../ui.js";
 import {
   errorMessage,
   getRecentReports,
@@ -67,9 +75,18 @@ export function renderWatchlist(
   main: HTMLElement,
   client: SupabaseClient,
   userId: string,
+  universe: Universe = "nifty50",
 ): void {
   clear(main);
-  main.append(pageHeading("Watchlist", "Every stock in your list, ranked by score."));
+  main.append(
+    pageHeadingWithScope(
+      "Watchlist",
+      "Every stock in your list, ranked by score.",
+      scopeTabs(universe, (next) => {
+        window.location.hash = next === "nifty500" ? "#/watchlist?u=nifty500" : "#/watchlist";
+      }),
+    ),
+  );
 
   const body = h("div");
   main.append(body);
@@ -80,8 +97,8 @@ export function renderWatchlist(
     body.append(loading());
     try {
       const [reports, watchlist, status, settings] = await Promise.all([
-        getRecentReports(client, 40),
-        getWatchlist(client),
+        getRecentReports(client, 40, universe),
+        getWatchlist(client, universe),
         apiFetch<StatusResponse>("/api/status"),
         getSettings(client, userId),
       ]);
@@ -106,6 +123,8 @@ export function renderWatchlist(
     let rescanLeft = status.remaining.rescan;
     let sortKey: SortKey = "rank";
     let reverse = false;
+    let minShow = universe === "nifty500" ? 50 : 0;
+    const rescanCost = universe === "nifty500" ? 3 : 1;
     let symbols = watchlist.slice();
     let pinned = initialPins.slice();
 
@@ -142,8 +161,10 @@ export function renderWatchlist(
     };
 
     const paintRescanButton = (busy: boolean): void => {
-      rescanButton.textContent = busy ? "Working…" : `Rescan now (${rescanLeft} left today)`;
-      rescanButton.disabled = busy || rescanLeft <= 0;
+      const left = universe === "nifty500" ? Math.floor(rescanLeft / rescanCost) : rescanLeft;
+      const label = universe === "nifty500" ? "Rescan Nifty 500" : "Rescan now";
+      rescanButton.textContent = busy ? "Working…" : `${label} (${left} left today)`;
+      rescanButton.disabled = busy || rescanLeft < rescanCost;
     };
 
     const changePin = (symbol: string, button: HTMLButtonElement): void => {
@@ -185,7 +206,9 @@ export function renderWatchlist(
         rowsBox.append(h("p", { class: "muted" }, "No ranked stocks yet."));
         return;
       }
+      const visible = minShow > 0 ? rows.slice(0, minShow) : rows;
       rows.forEach((row, index) => {
+        if (index >= visible.length) return;
         const pin = h(
           "button",
           { class: "btn secondary", type: "button" },
@@ -199,6 +222,14 @@ export function renderWatchlist(
           }),
         );
       });
+      if (minShow > 0 && rows.length > minShow) {
+        const more = h("button", { class: "btn secondary", type: "button" }, "Show 50 more");
+        on(more, "click", () => {
+          minShow += 50;
+          paintRows();
+        });
+        rowsBox.append(more);
+      }
     };
 
     const runRescan = async (): Promise<void> => {
@@ -208,7 +239,10 @@ export function renderWatchlist(
       rowsBox.append(loading());
 
       try {
-        const response = await apiFetch<RescanResponse>("/api/rescan", { method: "POST" });
+        const response = await apiFetch<RescanResponse>("/api/rescan", {
+          method: "POST",
+          body: JSON.stringify({ universe }),
+        });
         ranking = response.ranking;
         rescanLeft = response.quota.rescanLeft;
         liveAt = response.scannedAt;
@@ -264,6 +298,23 @@ export function renderWatchlist(
       pinMessage,
     );
 
+    if (universe === "nifty500") {
+      body.append(
+        rankingSection,
+        h(
+          "section",
+          null,
+          h("h2", null, "List"),
+          notice(
+            "",
+            "The Nifty 500 list comes from NSE's official file and is changed by the owner. It cannot be edited here.",
+          ),
+          h("p", { class: "small muted" }, `${symbols.length} symbols in the Nifty 500 list.`),
+        ),
+      );
+      return;
+    }
+
     const manageSection = h("section", null, h("h2", null, "Manage list"));
     const addInput = h("input", {
       id: "add-symbol",
@@ -310,7 +361,11 @@ export function renderWatchlist(
           remove.disabled = true;
           remove.textContent = "Working…";
           void Promise.resolve(
-            client.from("watchlist").delete().eq("symbol", row.symbol),
+            client
+              .from("watchlist")
+              .delete()
+              .eq("universe", "nifty50")
+              .eq("symbol", row.symbol),
           )
             .then(({ error }) => {
               if (error) {
@@ -320,7 +375,7 @@ export function renderWatchlist(
                 return;
               }
               symbols = symbols.filter((item) => item.symbol !== row.symbol);
-              invalidateCache("watchlist");
+              invalidateCache("watchlist:nifty50");
               paintManage();
             })
             .catch(() => {
@@ -367,14 +422,16 @@ export function renderWatchlist(
       addButton.textContent = "Working…";
       const position = symbols.reduce((max, row) => Math.max(max, row.position), 0) + 1;
 
-      void Promise.resolve(client.from("watchlist").insert({ symbol: value, position }))
+      void Promise.resolve(
+        client.from("watchlist").insert({ universe: "nifty50", symbol: value, position }),
+      )
         .then(({ error }) => {
           if (error) {
             addError.textContent = error.message;
             return;
           }
           symbols = [...symbols, { symbol: value, position }].sort((a, b) => a.position - b.position);
-          invalidateCache("watchlist");
+          invalidateCache("watchlist:nifty50");
           addInput.value = "";
           paintManage();
         })

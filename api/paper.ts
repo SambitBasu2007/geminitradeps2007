@@ -7,6 +7,8 @@ import { catchError, fail, noStore } from "../lib/http.js";
 import { PAPER_TRADES_PER_DAY, realisedLoss } from "../lib/paper.js";
 import { istDate } from "../lib/time.js";
 
+export const config = { maxDuration: 120 };
+
 function bodyOf(req: VercelRequest): Record<string, unknown> {
   const raw = req.body as unknown;
   if (typeof raw === "string") {

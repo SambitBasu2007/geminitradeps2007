@@ -369,6 +369,18 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           "Last evening run",
           evening ? `${dateLabel(evening.run_date)} · ${statusText(evening.status)}` : "Never",
         ],
+        [
+          "Last Nifty 500 morning run",
+          status.morning500
+            ? `${dateLabel(status.morning500.run_date)} · ${statusText(status.morning500.status)}`
+            : "Never",
+        ],
+        [
+          "Last Nifty 500 evening run",
+          status.evening500
+            ? `${dateLabel(status.evening500.run_date)} · ${statusText(status.evening500.status)}`
+            : "Never",
+        ],
         ["Gemini", status.geminiConfigured ? "Configured" : "Not configured"],
         ["Retention", `${status.retentionDays} days`],
         ["Checks per day", String(status.limits.check)],
@@ -569,6 +581,26 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         appSettings.explainLimitPerDay,
         0,
       );
+      const run500 = h("select", { id: "owner-run-500", name: "owner-run-500" });
+      run500.append(
+        h("option", { value: "true" }, "Yes"),
+        h("option", { value: "false" }, "No"),
+      );
+      run500.value = String(status.universeSettings.nifty500Enabled);
+      const candidates500 = numberField(
+        "owner-500-candidates",
+        "Nifty 500 candidates to check in full (40 to 150)",
+        "Higher is more thorough and slower.",
+        status.universeSettings.nifty500Candidates,
+        40,
+      );
+      const minTraded500 = numberField(
+        "owner-500-min-traded",
+        "Minimum last-session traded value for Nifty 500 candidates (rupees)",
+        "Filters out thinly traded stocks.",
+        status.universeSettings.nifty500MinTradedValue,
+        0,
+      );
 
       const ownerSave = h("button", { class: "btn", type: "submit" }, "Save owner controls");
       const ownerMessage = h("p", { class: "small", "aria-live": "polite" });
@@ -590,6 +622,18 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           nextN.field,
         ),
         h("div", { class: "form-row" }, highlight.field, explains.field),
+        h(
+          "div",
+          { class: "form-row" },
+          h(
+            "div",
+            { class: "field" },
+            h("label", { for: "owner-run-500" }, "Run Nifty 500 reports"),
+            run500,
+          ),
+          candidates500.field,
+          minTraded500.field,
+        ),
         h("div", { class: "actions" }, ownerSave, ownerMessage),
       );
 
@@ -597,7 +641,15 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         event.preventDefault();
         if (ownerSave.disabled) return;
 
-        for (const field of [retention, topN, nextN, highlight, explains]) {
+        for (const field of [
+          retention,
+          topN,
+          nextN,
+          highlight,
+          explains,
+          candidates500,
+          minTraded500,
+        ]) {
           field.error.textContent = "";
         }
         ownerMessage.textContent = "";
@@ -609,6 +661,9 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           nextN: Number(nextN.input.value),
           minScoreHighlight: Number(highlight.input.value),
           explainLimitPerDay: Number(explains.input.value),
+          nifty500Enabled: run500.value === "true",
+          nifty500Candidates: Number(candidates500.input.value),
+          nifty500MinTradedValue: Number(minTraded500.input.value),
         };
 
         const limits: Array<[number, number, number, string, string]> = [
@@ -617,6 +672,14 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           [values.nextN, 5, 30, "5 to 30", "owner-next"],
           [values.minScoreHighlight, 0, 100, "0 to 100", "owner-highlight"],
           [values.explainLimitPerDay, 0, 30, "0 to 30", "owner-explains"],
+          [values.nifty500Candidates, 40, 150, "40 to 150", "owner-500-candidates"],
+          [
+            values.nifty500MinTradedValue,
+            0,
+            Number.MAX_SAFE_INTEGER,
+            "0 or more",
+            "owner-500-min-traded",
+          ],
         ];
         const byId = new Map<string, ReturnType<typeof numberField>>([
           ["owner-retention", retention],
@@ -624,11 +687,13 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           ["owner-next", nextN],
           ["owner-highlight", highlight],
           ["owner-explains", explains],
+          ["owner-500-candidates", candidates500],
+          ["owner-500-min-traded", minTraded500],
         ]);
 
         let valid = true;
         for (const [value, minimum, maximum, message, id] of limits) {
-          if (!Number.isInteger(value) || value < minimum || value > maximum) {
+          if (!Number.isSafeInteger(value) || value < minimum || value > maximum) {
             byId.get(id)!.error.textContent = `Enter a whole number from ${message}.`;
             valid = false;
           }

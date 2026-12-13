@@ -1,11 +1,13 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { cached } from "./cache.js";
+import { DEFAULT_UNIVERSE, UNIVERSES } from "../lib/config.js";
 import type {
   IndexQuote,
   PaperTrade,
   Ranking,
   Review,
   TradeCheckResult,
+  Universe,
 } from "../shared/types.js";
 
 export type ReportKind = "morning" | "evening";
@@ -15,6 +17,7 @@ export interface ReportRow {
   id: string;
   run_date: string;
   kind: ReportKind;
+  universe?: Universe;
   status: ReportStatus;
   note: string | null;
   market: IndexQuote[] | null;
@@ -70,14 +73,20 @@ function fail(error: { message: string }): never {
   throw new Error(error.message);
 }
 
-/** Newest reports first, up to `limit` rows. */
-export function getRecentReports(client: SupabaseClient, limit = 60): Promise<ReportRow[]> {
-  return cached(`reports:recent:${limit}`, 2 * 60_000, async () => {
-    const { data, error } = await client
+/** Newest reports first for one universe, up to `limit` rows. */
+export function getRecentReports(
+  client: SupabaseClient,
+  limit = 60,
+  universe: Universe = DEFAULT_UNIVERSE,
+): Promise<ReportRow[]> {
+  return cached(`reports:recent:${universe}:${limit}`, 2 * 60_000, async () => {
+    let query = client
       .from("reports")
       .select("*")
+      .eq("universe", universe)
       .order("run_date", { ascending: false })
       .limit(limit);
+    const { data, error } = await query;
     if (error) fail(error);
 
     return ((data ?? []) as ReportRow[]).slice().sort((a, b) => {
@@ -141,13 +150,17 @@ export function getPaperTrades(
   });
 }
 
-export function getWatchlist(client: SupabaseClient): Promise<WatchlistRow[]> {
-  return cached("watchlist", 60_000, async () => {
+export function getWatchlist(
+  client: SupabaseClient,
+  universe: Universe = DEFAULT_UNIVERSE,
+): Promise<WatchlistRow[]> {
+  return cached(`watchlist:${universe}`, 60_000, async () => {
     const { data, error } = await client
       .from("watchlist")
-      .select("symbol,position")
+      .select("symbol,position,universe")
+      .eq("universe", universe)
       .order("position", { ascending: true })
-      .limit(60);
+      .limit(UNIVERSES[universe].maxSymbols);
     if (error) fail(error);
 
     return ((data ?? []) as WatchlistRow[]).map((row) => ({

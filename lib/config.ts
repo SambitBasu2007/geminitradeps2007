@@ -1,3 +1,32 @@
+import type { Universe } from "../shared/types.js";
+
+type UniverseSpec = {
+  label: string;
+  maxSymbols: number;
+  twoStage: boolean;
+};
+
+/** The two stock universes and their scan shapes. */
+export const UNIVERSES: Record<Universe, UniverseSpec> = {
+  nifty50: { label: "Nifty 50", maxSymbols: 60, twoStage: false },
+  nifty500: { label: "Nifty 500", maxSymbols: 600, twoStage: true },
+};
+
+export const DEFAULT_UNIVERSE: Universe = "nifty50";
+
+/** Default number of Nifty 500 candidates checked in full (40-150). */
+export const STAGE2_DEFAULT = 100;
+
+export function isUniverse(value: unknown): value is Universe {
+  return value === "nifty50" || value === "nifty500";
+}
+
+/** Keep the Stage 2 candidate count inside the SQL constraint range. */
+export function clampCandidates(value: number): number {
+  if (!Number.isFinite(value)) return STAGE2_DEFAULT;
+  return Math.min(150, Math.max(40, Math.floor(value)));
+}
+
 /** Number of ranked stocks that make up "today's picks". */
 export const TOP_N = 5;
 

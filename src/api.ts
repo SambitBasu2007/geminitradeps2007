@@ -81,9 +81,19 @@ export interface AppSettings {
   explainLimitPerDay: number;
 }
 
+export interface UniverseSettings {
+  nifty500Enabled: boolean;
+  nifty500Candidates: number;
+  nifty500MinTradedValue: number;
+}
+
 export interface StatusResponse {
   morning: { run_date: string; status: string; created_at: string } | null;
   evening: { run_date: string; status: string; created_at: string } | null;
+  morning500: { run_date: string; status: string; created_at: string } | null;
+  evening500: { run_date: string; status: string; created_at: string } | null;
+  nifty500Enabled: boolean;
+  universeSettings: UniverseSettings;
   holidaysConfigured: boolean;
   geminiConfigured: boolean;
   retentionDays: number;
@@ -95,6 +105,7 @@ export interface StatusResponse {
 
 export interface AdminSettingsResponse {
   settings: AppSettings;
+  universe?: UniverseSettings;
 }
 
 export interface CheckResponse {
@@ -110,6 +121,7 @@ export interface PaperResponse {
 }
 
 export interface RescanResponse {
+  universe?: import("../shared/types.js").Universe;
   ranking: import("../shared/types.js").Ranking;
   scannedAt: string;
   quota: { rescanLeft: number };

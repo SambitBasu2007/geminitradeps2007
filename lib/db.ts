@@ -1,5 +1,7 @@
 import { createClient, type SupabaseClient } from "@supabase/supabase-js";
-import { NIFTY50 } from "./config.js";
+import type { Universe } from "../shared/types.js";
+import { DEFAULT_UNIVERSE, NIFTY50, UNIVERSES } from "./config.js";
+import { NIFTY500 } from "./nifty500List.js";
 
 /** A missing server configuration, reported to the client as a 500 without details. */
 export class ConfigError extends Error {
@@ -26,23 +28,32 @@ export function serviceClient(): SupabaseClient {
 }
 
 /**
- * Watchlist symbols in display order. Falls back to the built-in Nifty 50 when
- * the table is empty or the query fails, and never returns more than 60.
+ * Watchlist symbols for one universe, in display order. Falls back to the
+ * built-in list (Nifty 50 or the generated Nifty 500) when the table is empty
+ * or the query fails, and never returns more than the universe cap.
  */
 export async function loadWatchlist(
   client: SupabaseClient,
-  fallback: readonly string[] = NIFTY50,
+  universe: Universe = DEFAULT_UNIVERSE,
+  fallback?: readonly string[],
 ): Promise<string[]> {
+  const spec = UNIVERSES[universe];
+  const builtIn =
+    fallback ?? (universe === "nifty500" ? NIFTY500 : NIFTY50);
+
   const { data, error } = await client
     .from("watchlist")
     .select("symbol")
+    .eq("universe", universe)
     .order("position", { ascending: true })
-    .limit(60);
+    .limit(spec.maxSymbols);
 
-  if (error || !data || data.length === 0) return [...fallback].slice(0, 60);
+  if (error) console.error(error.message);
+  if (error || !data || data.length === 0) return [...builtIn].slice(0, spec.maxSymbols);
 
-  return data
+  const symbols = data
     .map((row) => (row as { symbol?: unknown }).symbol)
     .filter((symbol): symbol is string => typeof symbol === "string")
-    .slice(0, 60);
+    .slice(0, spec.maxSymbols);
+  return symbols.length > 0 ? symbols : [...builtIn].slice(0, spec.maxSymbols);
 }

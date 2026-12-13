@@ -11,10 +11,87 @@ places no orders, predicts nothing and is not financial advice.
 Educational only. Market data comes from Yahoo Finance and may be delayed or
 wrong. Paper-trade before risking money.
 
+## Architecture
+
+```mermaid
+flowchart LR
+  subgraph Browser["Browser · Vite + TypeScript"]
+    UI["Screens and views"]
+    Auth["Supabase browser client<br/>Auth + user-scoped reads/writes"]
+    APIClient["apiFetch<br/>attaches user access token"]
+    UI --> Auth
+    UI --> APIClient
+  end
+
+  subgraph Vercel["Vercel · server functions"]
+    UserAPI["/api/check<br/>/api/rescan<br/>/api/status"]
+    CronAPI["/api/cron/morning · evening<br/>/api/cron/morning-500 · evening-500"]
+    Logic["lib/ domain logic<br/>market · ranking · risk · reports"]
+    Gemini["lib/gemini.ts<br/>prompt request + retry/timeout"]
+    UserAPI --> Logic
+    CronAPI --> Logic
+    Logic --> Gemini
+  end
+
+  Schedule["Vercel Cron"] --> CronAPI
+  APIClient -->|"Bearer user token"| UserAPI
+  Auth <-->|"Auth + RLS-protected data"| Supabase[("Supabase<br/>Auth + Postgres")]
+  Logic <-->|"service role · server only"| Supabase
+  Yahoo <-->|"market bars"| Logic
+  Gemini <-->|"prompt / response"| Google["Google Gemini API"]
+```
+
+## Runtime flow
+
+```mermaid
+flowchart TD
+  subgraph Reports["Scheduled morning/evening report"]
+    Schedule["Vercel schedule"] --> Cron["Cron API route"]
+    Cron --> AuthCron{"Cron secret valid?"}
+    AuthCron -->|No| RejectCron["Return 401"]
+    AuthCron -->|Yes| Run["Load settings and run report"]
+    Run --> Day{"Trading day?"}
+    Day -->|No| Skip["Save skipped report"]
+    Day -->|Yes| Existing{"Already complete<br/>and not forced?"}
+    Existing -->|Yes| Noop["Return already done"]
+    Existing -->|No| Fetch["Load watchlist and fetch bars"]
+    Fetch --> Rank["Compute market stats and ranking"]
+    Rank --> Evening{"Evening run?"}
+    Evening -->|Yes| Review["Review morning picks"]
+    Evening -->|No| Data{"Any usable data?"}
+    Review --> Data
+    Data -->|No| Failed["Save failed report"]
+    Data -->|Yes| AiOn{"AI enabled?"}
+    AiOn -->|No| Save["Save report without AI text"]
+    AiOn -->|Yes| Prompt["Compact data and build prompt"]
+    Prompt --> Gemini["Gemini call<br/>30s timeout · 1 retry"]
+    Gemini --> AiResult["Use AI text or record AI error"]
+    AiResult --> Save
+    Save --> EveningWork{"Evening run?"}
+    Failed --> EveningWork
+    EveningWork -->|Yes| Settle["Settle paper trades<br/>and clean old data"]
+    EveningWork -->|No| ReportDone["Report complete"]
+    Settle --> ReportDone
+  end
+
+  subgraph Checks["Signed-in opening-range check"]
+    User["User submits check in browser"] --> CheckAPI["POST /api/check<br/>Bearer access token"]
+    CheckAPI --> AuthUser{"Authenticated and check quota available?"}
+    AuthUser -->|No| CheckReject["Return auth/quota error"]
+    AuthUser -->|Yes| Chart["Fetch recent bars from Yahoo"]
+    Chart --> Compute["Calculate trade check,<br/>risk and replay"]
+    Compute --> Explain{"Explanation requested,<br/>AI enabled and quota available?"}
+    Explain -->|Yes| CheckGemini["Build explain prompt<br/>and call Gemini"]
+    Explain -->|No| Persist["Save check and usage"]
+    CheckGemini --> Persist
+    Persist --> Result["Return result and optional explanation"]
+  end
+```
+
 ## Folder map
 
 ```
-api/                 Vercel functions: health, status, check, rescan, cron/morning, cron/evening
+api/                 Vercel functions: health, status, check, rescan, and four cron routes
 lib/                 Pure market maths and server helpers, one concern per file
   indicators.ts      Daily bars -> StockStats (change, volume ratio, RSI, SMAs)
   score.ts           StockStats -> 0-100 strength score
@@ -86,12 +163,13 @@ only, never values.
 | `SUPABASE_SERVICE_ROLE_KEY` | server | none | Service client; writes reports and checks |
 | `GEMINI_API_KEY` | server | none | Gemini call |
 | `GEMINI_MODEL` | server | none | Gemini model name |
-| `CRON_SECRET` | server | none | Bearer secret for both cron routes |
+| `CRON_SECRET` | server | none | Bearer secret for all cron routes |
 | `ADMIN_EMAILS` | server | none | Comma-separated owner emails for `/api/admin-settings` |
 | `RETENTION_DAYS` | server | `14` (clamped 3-60) | Fallback cleanup window when `app_settings` cannot be read |
 | `CHECK_LIMIT_PER_DAY` | server | `30` | Per-user daily checks |
 | `EXPLAIN_LIMIT_PER_DAY` | server | `5` | Per-user daily AI explanations |
 | `RESCAN_LIMIT_PER_DAY` | server | `10` | Per-user daily rescans |
+| `RUN_500_WITH_50` | server | `false` | `true` runs the Nifty 500 report at the end of the Nifty 50 cron, when 150 seconds remain |
 
 Only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` are public. Never give a
 server variable a `VITE_` prefix. The two `VITE_` values are baked in at build
@@ -102,8 +180,10 @@ Per route:
 | Route | Reads |
 | --- | --- |
 | `GET /api/health` | none |
-| `GET /api/cron/morning` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `GET /api/cron/morning` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `RUN_500_WITH_50` |
 | `GET /api/cron/evening` | the same as morning, plus `RETENTION_DAYS` |
+| `GET /api/cron/morning-500` | `CRON_SECRET`, `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
+| `GET /api/cron/evening-500` | the same as morning-500 |
 | `POST /api/check` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `CHECK_LIMIT_PER_DAY`, `EXPLAIN_LIMIT_PER_DAY`, `GEMINI_API_KEY`, `GEMINI_MODEL` |
 | `POST /api/rescan` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `RESCAN_LIMIT_PER_DAY` |
 | `GET /api/status` | `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `GEMINI_API_KEY`, `GEMINI_MODEL`, `ADMIN_EMAILS`, `RETENTION_DAYS`, and the three limit variables |
@@ -114,11 +194,13 @@ so every signed-in route needs them.
 
 ## Vercel Schedules
 
-`vercel.json` declares two static Vercel Schedules, using path targets to keep
+`vercel.json` declares four static Vercel Schedules, using path targets to keep
 the existing GET handlers:
 
 - `morning-report`: `/api/cron/morning` at `0 2 * * 1-5`
 - `evening-report`: `/api/cron/evening` at `0 11 * * 1-5`
+- `morning-report-500`: `/api/cron/morning-500` at `30 2 * * 1-5`
+- `evening-report-500`: `/api/cron/evening-500` at `30 11 * * 1-5`
 
 Schedules default to **UTC**. Both jobs are in India Standard Time
 (`UTC+05:30`, no daylight saving):
@@ -154,6 +236,8 @@ successful report.
 | `/api/health` | GET | anyone | Liveness check |
 | `/api/cron/morning` | GET | `CRON_SECRET` | Build and store the morning report |
 | `/api/cron/evening` | GET | `CRON_SECRET` | Build the evening report with the review, then clean up old rows |
+| `/api/cron/morning-500` | GET | `CRON_SECRET` | Build and store the Nifty 500 morning report |
+| `/api/cron/evening-500` | GET | `CRON_SECRET` | Build the Nifty 500 evening report with the review |
 | `/api/check` | POST | signed-in | One opening-range trade check, optional Gemini explain |
 | `/api/rescan` | POST | signed-in | Re-rank the watchlist; 10-minute in-memory cache |
 | `/api/status` | GET | signed-in | Latest report headers, configuration flags, retention, limits and per-user remaining counts |
@@ -268,6 +352,64 @@ If the table is empty or the read fails, the server falls back to the built-in
 the SQL seed in `supabase/schema.sql` too, so a fresh project starts the same
 way. Re-check the constituents against NSE's official Nifty 50 list about
 twice a year.
+
+## Nifty 500 add-on
+
+The app has two scopes: **Nifty 50** (the default) and **Nifty 500**. A scope
+switch sits beside the page title on Today, Watchlist and History. Each scope
+has its own watchlist, morning and evening report, ranking and AI outlook.
+
+**Schedules.** `vercel.json` declares four jobs:
+
+| Job | Path | Schedule (UTC) | Approx IST |
+| --- | --- | --- | --- |
+| `morning-report` | `/api/cron/morning` | `0 2 * * 1-5` | 07:30 |
+| `evening-report` | `/api/cron/evening` | `0 11 * * 1-5` | 16:30 |
+| `morning-report-500` | `/api/cron/morning-500` | `30 2 * * 1-5` | 08:00 |
+| `evening-report-500` | `/api/cron/evening-500` | `30 11 * * 1-5` | 17:00 |
+
+The two Nifty 500 jobs start half an hour after the Nifty 50 jobs, so they do
+not overlap. The `-500` routes and `/api/rescan` use a 300-second function
+duration. The original morning and evening routes also use 300 seconds so the
+optional combined fallback can finish when enabled.
+
+**Two-stage scan.** Nifty 500 uses Yahoo's batch `spark` endpoint first
+(20 symbols per request, closing prices only, about 25 requests). A liquidity
+filter drops stocks whose last-session traded value is below the owner's
+minimum. The strongest candidates (default 100, 40 to 150) are then checked in
+full with daily charts. Nifty 50 is unchanged: one chart request per symbol.
+If Yahoo rejects both spark ranges, the scanner falls back to full charts for
+the list and marks that report partial.
+
+**Known weakness.** The first pass cannot see volume history, so a stock whose
+rank depends on a volume surge may fall outside the candidates. Raising the
+candidate count reduces this.
+
+**Editing the lists.** The Nifty 50 list is edited in the app under
+**Watchlist -> Manage list**. The Nifty 500 list comes from NSE's official file:
+
+1. Download NSE's Nifty 500 constituents CSV and save it as
+   `data/ind_nifty500list.csv`.
+2. Run `npm run list:500`. It writes `lib/nifty500List.ts` and
+   `supabase/nifty500_seed.sql`, and prints the count and any rejected symbols.
+3. In Supabase, run `supabase/nifty500.sql`, then `supabase/nifty500_seed.sql`,
+   then `supabase/nifty500_verify.sql`.
+4. Redeploy. Refresh the list about twice a year.
+
+**Owner settings.** In Settings, Owner controls, you can turn Nifty 500 reports
+on or off, set the candidate count (40 to 150) and the minimum last-session
+traded value in rupees (default 50,000,000, about 5 crore).
+
+**Limits.** The batch endpoint is unofficial and can change or throttle. Some
+NSE symbols are missing on Yahoo. The Nifty 500 list is only as current as the
+CSV. Scores are rule-based and have not been backtested. Report times are
+approximate because of Vercel Hobby's 15-minute jitter. The app is research only
+and not financial advice.
+
+**Fallback.** If your Vercel plan refuses four schedules, set
+`RUN_500_WITH_50=true`, remove the two `-500` schedules from `vercel.json`, and
+redeploy. The Nifty 50 cron then runs the Nifty 500 report after its own, inside
+the same invocation, only when at least 150 seconds remain.
 
 ## Editing the holiday list
 

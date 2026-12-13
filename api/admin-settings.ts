@@ -2,12 +2,17 @@ import type { VercelRequest, VercelResponse } from "@vercel/node";
 import { isAdmin } from "../lib/admin.js";
 import {
   loadAppSettings,
+  loadUniverseSettings,
   saveAppSettings,
+  saveUniverseSettings,
   validateAppSettings,
+  validateUniverseSettings,
 } from "../lib/appSettings.js";
 import { requireUser } from "../lib/auth.js";
 import { serviceClient } from "../lib/db.js";
 import { catchError, fail, noStore } from "../lib/http.js";
+
+export const config = { maxDuration: 120 };
 
 function bodyOf(req: VercelRequest): unknown {
   const raw = req.body as unknown;
@@ -43,18 +48,30 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     const client = serviceClient();
 
     if (req.method === "GET") {
-      res.status(200).json({ settings: await loadAppSettings(client) });
+      const [settings, universe] = await Promise.all([
+        loadAppSettings(client),
+        loadUniverseSettings(client),
+      ]);
+      res.status(200).json({ settings, universe });
       return;
     }
 
-    const checked = validateAppSettings(bodyOf(req));
+    const body = bodyOf(req);
+    const checked = validateAppSettings(body);
     if (!checked.ok) {
       fail(res, 400, checked.error);
       return;
     }
 
+    const universe = validateUniverseSettings(body, await loadUniverseSettings(client));
+    if (!universe.ok) {
+      fail(res, 400, universe.error);
+      return;
+    }
+
     await saveAppSettings(client, checked.settings, user.id);
-    res.status(200).json({ settings: checked.settings });
+    await saveUniverseSettings(client, universe.settings, user.id);
+    res.status(200).json({ settings: checked.settings, universe: universe.settings });
   } catch (error) {
     catchError(res, error);
   }

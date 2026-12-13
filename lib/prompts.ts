@@ -4,7 +4,9 @@ import type {
   Ranking,
   Review,
   TradeCheckResult,
+  Universe,
 } from "../shared/types.js";
+import { UNIVERSES } from "./config.js";
 
 type PromptKind = "morning" | "evening" | "explain";
 
@@ -41,8 +43,35 @@ const TASKS: Record<PromptKind, string> = {
 };
 
 /** Shared rules, then the task, then DATA: and the compact JSON payload. */
-export function buildPrompt(kind: PromptKind, payloadJson: string): string {
-  return `${SHARED_RULES}\n\n${TASKS[kind]}\n\nDATA:\n${payloadJson}`;
+export function buildPrompt(
+  kind: PromptKind,
+  payloadJson: string,
+  universe?: Universe,
+): string {
+  const scope = universe
+    ? `This report covers the ${UNIVERSES[universe].label} universe.\n\n`
+    : "";
+  const task =
+    kind === "morning" && universe === "nifty500"
+      ? `${TASKS[kind]} In Cautions, mention that only the strongest candidates were checked in full, unless the scan note says the full-chart fallback was used.`
+      : TASKS[kind];
+  return `${SHARED_RULES}\n\n${scope}${task}\n\nDATA:\n${payloadJson}`;
+}
+
+/** Two-stage scan fields added to a Nifty 500 payload. */
+function scanFields(ranking: Ranking): Record<string, unknown> {
+  if (ranking.universe !== "nifty500") return {};
+  const candidates = ranking.candidates ?? 0;
+  return {
+    universe: "nifty500",
+    universeSize: ranking.universeSize ?? ranking.scanned,
+    candidatesChecked: candidates,
+    illiquid: ranking.illiquid ?? 0,
+    scanNote: ranking.fallbackUsed
+      ? "The batch endpoint failed; full daily charts were used for the available symbols."
+      : `The first pass used closing prices only; the strongest ${candidates} stocks were checked in full.`,
+    fallbackUsed: ranking.fallbackUsed ?? false,
+  };
 }
 
 export const MAX_PAYLOAD = 6_000;
@@ -101,6 +130,7 @@ export function compactMorning(
 ): string {
   const topN = counts.topN ?? 5;
   return JSON.stringify({
+    ...scanFields(ranking),
     market: marketRows(market),
     ...weakDayFields(ranking),
     top: topRows(ranking, topN),
@@ -116,6 +146,7 @@ export function compactEvening(
   counts: Counts = {},
 ): string {
   return JSON.stringify({
+    ...scanFields(ranking),
     market: marketRows(market),
     ...weakDayFields(ranking),
     top: topRows(ranking, counts.topN ?? 5),

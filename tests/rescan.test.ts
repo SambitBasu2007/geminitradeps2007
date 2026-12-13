@@ -9,8 +9,11 @@ vi.mock("../lib/db.js", async (importOriginal) => {
   return { ...actual, serviceClient: () => h.client };
 });
 
-const y = vi.hoisted(() => ({ fetchMany: vi.fn() }));
-vi.mock("../lib/yahoo.js", () => ({ fetchMany: y.fetchMany }));
+const y = vi.hoisted(() => ({ fetchMany: vi.fn(), fetchSparkMany: vi.fn() }));
+vi.mock("../lib/yahoo.js", () => ({
+  fetchMany: y.fetchMany,
+  fetchSparkMany: y.fetchSparkMany,
+}));
 
 import handler, { clearRescanCache } from "../api/rescan.js";
 
@@ -28,9 +31,28 @@ beforeEach(() => {
   h.client = makeClient(state);
   vi.stubEnv("RESCAN_LIMIT_PER_DAY", "2");
   y.fetchMany.mockReset();
+  y.fetchSparkMany.mockReset();
   y.fetchMany.mockImplementation(async (symbols: string[]) =>
     symbols.map((symbol, i) => chartResult(symbol, 100 + i, DATE)),
   );
+  y.fetchSparkMany.mockImplementation(async (symbols: string[]) => ({
+    series: Object.fromEntries(
+      symbols.map((symbol) => [
+        symbol,
+        {
+          symbol,
+          gmtoffset: 19_800,
+          t: [1, 2, 3],
+          c: [98, 99, 100],
+          regularMarketPrice: 100,
+          regularMarketVolume: 1_000_000,
+        },
+      ]),
+    ),
+    missing: [],
+    failed: [],
+    timedOut: false,
+  }));
 });
 
 afterEach(() => {
@@ -97,6 +119,32 @@ describe("POST /api/rescan", () => {
     expect(res.statusCode).toBe(429);
     expect(res.body).toMatchObject({ quota: { rescanLeft: 0 } });
     expect(y.fetchMany).not.toHaveBeenCalled();
+  });
+
+  it("rejects malformed or invalid universe bodies", async () => {
+    for (const body of ["{", JSON.stringify({ universe: "nifty100" }), "null"]) {
+      const res = makeRes();
+      await handler(makeReq({ method: "POST", headers: TOKEN, body }), asRes(res));
+      expect(res.statusCode).toBe(400);
+    }
+    expect(y.fetchMany).not.toHaveBeenCalled();
+  });
+
+  it("charges three usage rows for a successful Nifty 500 rescan", async () => {
+    vi.stubEnv("RESCAN_LIMIT_PER_DAY", "10");
+    const res = makeRes();
+    await handler(
+      makeReq({
+        method: "POST",
+        headers: TOKEN,
+        body: JSON.stringify({ universe: "nifty500" }),
+      }),
+      asRes(res),
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({ universe: "nifty500", ranking: { universe: "nifty500" } });
+    expect(state.usage).toHaveLength(3);
   });
 
   it("allows POST only", async () => {

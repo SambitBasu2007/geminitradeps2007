@@ -3,6 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 export interface ReportRow {
   run_date: string;
   kind: string;
+  universe?: string;
   status: string;
   note?: string | null;
   market?: unknown;
@@ -100,6 +101,7 @@ class FakeQuery implements PromiseLike<FakeResult> {
   private limitN: number | null = null;
   private mode: "select" | "insert" | "upsert" | "update" = "select";
   private payload: unknown = null;
+  private conflictColumns: string[] = [];
   private countExact = false;
 
   constructor(
@@ -118,9 +120,10 @@ class FakeQuery implements PromiseLike<FakeResult> {
     return this;
   }
 
-  upsert(payload: unknown, _opts?: { onConflict?: string }): this {
+  upsert(payload: unknown, opts?: { onConflict?: string }): this {
     this.mode = "upsert";
     this.payload = payload;
+    this.conflictColumns = (opts?.onConflict ?? "run_date,kind").split(",");
     return this;
   }
 
@@ -174,10 +177,12 @@ class FakeQuery implements PromiseLike<FakeResult> {
   private matches(row: Record<string, unknown>): boolean {
     return this.filters.every((filter) => {
       const value = row[filter.column];
+      const actual =
+        filter.column === "universe" && value === undefined ? "nifty50" : value;
       if (filter.op === "gte") return String(value) >= String(filter.value);
       if (filter.op === "lt") return String(value) < String(filter.value);
-      if (filter.op === "neq") return value !== filter.value;
-      return value === filter.value;
+      if (filter.op === "neq") return actual !== filter.value;
+      return actual === filter.value;
     });
   }
 
@@ -316,7 +321,12 @@ class FakeQuery implements PromiseLike<FakeResult> {
 
     const row = this.payload as ReportRow;
     const index = this.state.reports.findIndex(
-      (item) => item.run_date === row.run_date && item.kind === row.kind,
+      (item) =>
+        this.conflictColumns.every((column) => {
+          const value = (item as unknown as Record<string, unknown>)[column];
+          const actual = column === "universe" && value === undefined ? "nifty50" : value;
+          return actual === (row as unknown as Record<string, unknown>)[column];
+        }),
     );
     const stored = { created_at: new Date().toISOString(), ...row };
     if (index >= 0) this.state.reports[index] = stored;

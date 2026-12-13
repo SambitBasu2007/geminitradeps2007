@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { clearAppSettingsCache } from "../lib/appSettings.js";
+import { clearAppSettingsCache, clearUniverseSettingsCache } from "../lib/appSettings.js";
 import { makeClient, makeState, type FakeState } from "./helpers/fakeSupabase.js";
 import { asRes, makeReq, makeRes } from "./helpers/http.js";
 
@@ -26,6 +26,7 @@ let state: FakeState;
 
 beforeEach(() => {
   clearAppSettingsCache();
+  clearUniverseSettingsCache();
   state = makeState({
     users: {
       "token-owner": { id: "user-1", email: "owner@example.com" },
@@ -46,6 +47,7 @@ beforeEach(() => {
 
 afterEach(() => {
   clearAppSettingsCache();
+  clearUniverseSettingsCache();
   vi.unstubAllEnvs();
 });
 
@@ -101,6 +103,67 @@ describe("/api/admin-settings", () => {
 
     expect(res.statusCode).toBe(400);
     expect(state.appSettings).toMatchObject({ top_n: 5 });
+  });
+
+  it("saves validated Nifty 500 owner settings", async () => {
+    const res = makeRes();
+    await handler(
+      makeReq({
+        method: "PUT",
+        headers: OWNER,
+        body: JSON.stringify({
+          ...BODY,
+          nifty500Enabled: false,
+          nifty500Candidates: 120,
+          nifty500MinTradedValue: 75_000_000,
+        }),
+      }),
+      asRes(res),
+    );
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body).toMatchObject({
+      universe: {
+        nifty500Enabled: false,
+        nifty500Candidates: 120,
+        nifty500MinTradedValue: 75_000_000,
+      },
+    });
+    expect(state.appSettings).toMatchObject({
+      nifty500_enabled: false,
+      nifty500_candidates: 120,
+      nifty500_min_traded_value: 75_000_000,
+    });
+  });
+
+  it("rejects invalid Nifty 500 settings without writing", async () => {
+    const res = makeRes();
+    await handler(
+      makeReq({
+        method: "PUT",
+        headers: OWNER,
+        body: JSON.stringify({ ...BODY, nifty500Candidates: 39 }),
+      }),
+      asRes(res),
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(state.appSettings).not.toHaveProperty("nifty500_candidates");
+  });
+
+  it("rejects unsafe integer traded-value settings", async () => {
+    const res = makeRes();
+    await handler(
+      makeReq({
+        method: "PUT",
+        headers: OWNER,
+        body: JSON.stringify({ ...BODY, nifty500MinTradedValue: Number.MAX_SAFE_INTEGER + 1 }),
+      }),
+      asRes(res),
+    );
+
+    expect(res.statusCode).toBe(400);
+    expect(state.appSettings).not.toHaveProperty("nifty500_min_traded_value");
   });
 
   it("allows GET and PUT only", async () => {
