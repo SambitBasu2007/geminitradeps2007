@@ -267,6 +267,17 @@ nav a[aria-current='page'] { color: var(--body-on-dark); }
   font-weight: 600;
 }
 
+/* Page title with the scope tabs at its right-hand end. */
+.page-head-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-sm) var(--space-lg);
+}
+.page-head-row h1 { margin-bottom: 0; }
+.scope-tabs { margin-bottom: 0; }
+
 /* The two button grammars: a blue pill and its ghost sibling. */
 .btn {
   display: inline-flex;

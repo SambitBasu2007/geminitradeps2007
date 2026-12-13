@@ -3,6 +3,8 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { applyDisplay, loadDisplay } from "./display.js";
 import { h } from "./dom.js";
 import { startRouter, routeTitle, type Route } from "./router.js";
+import { UNIVERSES } from "../lib/config.js";
+import type { Universe } from "../shared/types.js";
 import { supabase } from "./supabase.js";
 import { renderCheck } from "./views/check.js";
 import { renderHistory, renderCheckDetail } from "./views/history.js";
@@ -79,7 +81,15 @@ function mount(client: SupabaseClient): void {
 
   app.replaceChildren(bar, main, footer);
 
-  let route: Route = { page: "today" };
+  let route: Route = { page: "today", universe: "nifty50" };
+  const SCOPED = new Set(["today", "watchlist", "history"]);
+  let remembered: Universe = "nifty50";
+  try {
+    const stored = window.sessionStorage.getItem("ndd-universe");
+    if (stored === "nifty500") remembered = "nifty500";
+  } catch {
+    // Session storage is optional.
+  }
   let user: { id: string; email: string | null } | null = null;
   let signedIn = false;
   let ready = false;
@@ -89,8 +99,15 @@ function mount(client: SupabaseClient): void {
     for (const [page, link] of Object.entries(links)) {
       if (signedIn && user && page === route.page) link.setAttribute("aria-current", "page");
       else link.removeAttribute("aria-current");
+      if (SCOPED.has(page)) {
+        link.setAttribute(
+          "href",
+          `#/${page}${route.universe === "nifty500" ? "?u=nifty500" : ""}`,
+        );
+      }
     }
-    document.title = `${routeTitle(route)} · NSE Day-Trader Desk`;
+    const scope = route.universe === "nifty500" ? " · Nifty 500" : "";
+    document.title = `${routeTitle(route)}${scope} · NSE Day-Trader Desk`;
 
     if (!signedIn || !user) {
       renderLogin(main, client);
@@ -103,7 +120,19 @@ function mount(client: SupabaseClient): void {
   };
 
   startRouter((next) => {
+    if (SCOPED.has(next.page) && !window.location.hash.includes("u=") && remembered === "nifty500") {
+      window.location.hash = `#/${next.page}?u=nifty500`;
+      return;
+    }
     route = next;
+    if (SCOPED.has(next.page)) {
+      remembered = next.universe;
+      try {
+        window.sessionStorage.setItem("ndd-universe", next.universe);
+      } catch {
+        // Session storage is optional.
+      }
+    }
     draw();
   });
 
@@ -131,7 +160,7 @@ function renderRoute(
 ): void {
   switch (route.page) {
     case "watchlist":
-      renderWatchlist(main, client, user.id);
+      renderWatchlist(main, client, user.id, route.universe);
       return;
     case "check":
       renderCheck(main, client, user.id);
@@ -152,10 +181,10 @@ function renderRoute(
           userId: user.id,
         });
       } else {
-        renderHistory(main, client, user.id);
+        renderHistory(main, client, user.id, route.universe);
       }
       return;
     default:
-      renderToday(main, client, { userId: user.id });
+      renderToday(main, client, { userId: user.id, universe: route.universe });
   }
 }

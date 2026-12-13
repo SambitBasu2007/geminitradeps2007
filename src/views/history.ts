@@ -1,10 +1,20 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Universe } from "../../shared/types.js";
 import { istDate } from "../../lib/time.js";
 import { apiFetch, type StatusResponse } from "../api.js";
 import { checksCsv, downloadCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { dateLabel, shortSymbol } from "../fmt.js";
-import { errorBox, label, loading, pageHeading, statusLabel, tabs } from "../ui.js";
+import {
+  errorBox,
+  label,
+  loading,
+  pageHeading,
+  pageHeadingWithScope,
+  scopeTabs,
+  statusLabel,
+  tabs,
+} from "../ui.js";
 import {
   errorMessage,
   getCheck,
@@ -103,10 +113,23 @@ function checksPanel(checks: CheckRow[]): HTMLElement {
 }
 
 /** History with Reports and My checks tabs. */
-export function renderHistory(main: HTMLElement, client: SupabaseClient, userId: string): void {
+export function renderHistory(
+  main: HTMLElement,
+  client: SupabaseClient,
+  userId: string,
+  universe: Universe = "nifty50",
+): void {
   clear(main);
   const lede = h("p", { class: "lede" }, "Reports and checks from the last 14 days. Older data is deleted automatically.");
-  main.append(h("header", null, h("h1", { tabindex: "-1" }, "History"), lede));
+  main.append(
+    pageHeadingWithScope(
+      "History",
+      "Reports and checks from the last 14 days. Older data is deleted automatically.",
+      scopeTabs(universe, (next) => {
+        window.location.hash = next === "nifty500" ? "#/history?u=nifty500" : "#/history";
+      }),
+    ),
+  );
 
   const body = h("div");
   main.append(body);
@@ -117,7 +140,7 @@ export function renderHistory(main: HTMLElement, client: SupabaseClient, userId:
     body.append(loading());
     try {
       const [reports, checks, status] = await Promise.all([
-        getRecentReports(client, 200),
+        getRecentReports(client, 200, universe),
         getChecks(client, userId, 100),
         apiFetch<StatusResponse>("/api/status"),
       ]);

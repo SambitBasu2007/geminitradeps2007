@@ -1,4 +1,5 @@
-import type { RankedStock } from "../shared/types.js";
+import type { RankedStock, Universe } from "../shared/types.js";
+import { UNIVERSES } from "../lib/config.js";
 import { h, on, type Child } from "./dom.js";
 import { pct, price, signClass, shortSymbol } from "./fmt.js";
 
@@ -38,6 +39,32 @@ export function pageHeading(title: string, lede: string): HTMLElement {
     "header",
     null,
     h("h1", { tabindex: "-1" }, title),
+    h("p", { class: "lede" }, lede),
+  );
+}
+
+/** The Nifty 50 / Nifty 500 scope switcher, reusing the segmented tabs. */
+export function scopeTabs(active: Universe, onSelect: (universe: Universe) => void): HTMLElement {
+  const list = tabs(
+    (["nifty50", "nifty500"] as const).map((id) => ({ id, label: UNIVERSES[id].label })),
+    active,
+    (id) => onSelect(id === "nifty500" ? "nifty500" : "nifty50"),
+  );
+  list.classList.add("scope-tabs");
+  list.setAttribute("aria-label", "Stock universe");
+  return list;
+}
+
+/** The page heading with the scope tabs beside the h1. */
+export function pageHeadingWithScope(
+  title: string,
+  lede: string,
+  scope: HTMLElement,
+): HTMLElement {
+  return h(
+    "header",
+    { class: "page-head" },
+    h("div", { class: "page-head-row" }, h("h1", { tabindex: "-1" }, title), scope),
     h("p", { class: "lede" }, lede),
   );
 }

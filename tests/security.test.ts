@@ -21,6 +21,7 @@ const ENV_NAMES = [
   "EXPLAIN_LIMIT_PER_DAY",
   "RESCAN_LIMIT_PER_DAY",
   "CHECK_LIMIT_PER_DAY",
+  "RUN_500_WITH_50",
 ];
 
 describe("environment documentation", () => {

@@ -1,10 +1,21 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { IndexQuote, Ranking } from "../../shared/types.js";
+import type { IndexQuote, Ranking, Universe } from "../../shared/types.js";
 import { reportToText } from "../../lib/reportText.js";
+import { UNIVERSES } from "../../lib/config.js";
 import { apiFetch, type AppSettings, type StatusResponse } from "../api.js";
 import { h, on, clear } from "../dom.js";
 import { dateLabel, level, pct, price, shortDate, shortSymbol, signClass, timeIst } from "../fmt.js";
-import { errorBox, loading, notice, pageHeading, stockCard, stockRow, statusLabel, tabs } from "../ui.js";
+import {
+  errorBox,
+  loading,
+  notice,
+  pageHeadingWithScope,
+  scopeTabs,
+  stockCard,
+  stockRow,
+  statusLabel,
+  tabs,
+} from "../ui.js";
 import {
   errorMessage,
   getRecentReports,
@@ -18,6 +29,7 @@ interface TodayOptions {
   reportId?: string;
   backToHistory?: boolean;
   userId?: string;
+  universe?: Universe;
 }
 
 /** Used when /api/status cannot be read. */
@@ -33,6 +45,16 @@ const FALLBACK_VIEW: AppSettings = {
 const NO_REPORT =
   "No report yet. The first one appears after the next scheduled run (about 08:00 IST for " +
   "morning, about 17:00 IST for evening).";
+
+function noReport(universe: Universe): string {
+  if (universe === "nifty500") {
+    return (
+      "No Nifty 500 report yet. The first one appears after the next scheduled run " +
+      "(about 08:00 IST for morning, about 17:00 IST for evening)."
+    );
+  }
+  return NO_REPORT;
+}
 
 const EMPTY_RANKING: Ranking = {
   all: [],
@@ -157,17 +179,22 @@ function reviewSection(report: ReportRow): HTMLElement | null {
   return section;
 }
 
-function copyAction(report: ReportRow): HTMLElement {
+function copyAction(report: ReportRow, universe: Universe): HTMLElement {
   const button = h("button", { class: "btn secondary", type: "button" }, "Copy as text");
   const live = h("p", { class: "small muted", "aria-live": "polite" });
 
   on(button, "click", () => {
-    const text = reportToText(report.kind, report.run_date, {
-      market: report.market,
-      ranking: report.ranking ?? EMPTY_RANKING,
-      review: report.review,
-      aiText: report.ai_text,
-    });
+    const text = reportToText(
+      report.kind,
+      report.run_date,
+      {
+        market: report.market,
+        ranking: report.ranking ?? EMPTY_RANKING,
+        review: report.review,
+        aiText: report.ai_text,
+      },
+      report.universe ?? universe,
+    );
 
     if (!navigator.clipboard) {
       live.textContent = "Copy failed.";
@@ -196,6 +223,7 @@ function drawReport(
   report: ReportRow,
   pinned: string[] = [],
   view: AppSettings = FALLBACK_VIEW,
+  universe: Universe = "nifty50",
 ): void {
   clear(panel);
   panel.append(
@@ -217,6 +245,32 @@ function drawReport(
   if (report.note) panel.append(h("p", { class: "small muted" }, report.note));
 
   const ranking = report.ranking ?? EMPTY_RANKING;
+
+  if (ranking.universe === "nifty500") {
+    const total = ranking.universeSize ?? ranking.scanned;
+    const candidates = ranking.candidates ?? ranking.all.length;
+    panel.append(
+      h(
+        "p",
+        { class: "small" },
+        `Scanned ${ranking.scanned} of ${total} stocks. The strongest ${candidates} were checked in full.`,
+      ),
+      h(
+        "p",
+        { class: "small muted" },
+        `The first pass uses closing prices only; volume is checked for the strongest ${candidates}.`,
+      ),
+    );
+    if ((ranking.illiquid ?? 0) > 0) {
+      panel.append(
+        h(
+          "p",
+          { class: "small muted" },
+          `${ranking.illiquid} stocks below the liquidity filter were not ranked.`,
+        ),
+      );
+    }
+  }
 
   panel.append(
     marketSection(report.market),
@@ -265,17 +319,19 @@ function drawReport(
   if (review) panel.append(review);
 
   if (ranking.unavailable.length > 0) {
+    const shown = ranking.unavailable.slice(0, 20);
+    const more = ranking.unavailable.length - shown.length;
     panel.append(
       h(
         "section",
         null,
         h("h2", null, "Not scanned"),
-        h("p", null, ranking.unavailable.join(", ")),
+        h("p", null, shown.join(", ") + (more > 0 ? ` and ${more} more` : "")),
       ),
     );
   }
 
-  panel.append(copyAction(report));
+  panel.append(copyAction(report, universe));
 }
 
 function drawPair(
@@ -283,12 +339,13 @@ function drawPair(
   reports: ReportRow[],
   pinned: string[] = [],
   view: AppSettings = FALLBACK_VIEW,
+  universe: Universe = "nifty50",
 ): void {
   const { morning, evening } = latestByKind(reports);
 
   if (!morning && !evening) {
     clear(body);
-    body.append(h("p", { class: "muted" }, NO_REPORT));
+    body.append(h("p", { class: "muted" }, noReport(universe)));
     return;
   }
 
@@ -320,8 +377,8 @@ function drawPair(
     });
     const panel = h("div");
     const report = byKind[active];
-    if (report) drawReport(panel, report, pinned, view);
-    else panel.append(h("p", { class: "muted" }, NO_REPORT));
+    if (report) drawReport(panel, report, pinned, view, universe);
+    else panel.append(h("p", { class: "muted" }, noReport(universe)));
 
     clear(body);
     body.append(tabList, panel);
@@ -332,12 +389,21 @@ function drawPair(
 
 /** Today screen, also used for the history report detail. */
 export function renderToday(main: HTMLElement, client: SupabaseClient, options: TodayOptions = {}): void {
+  const universe = options.universe ?? "nifty50";
   clear(main);
   if (options.backToHistory) {
     main.append(h("p", { class: "small back" }, h("a", { href: "#/history" }, "Back to history")));
   }
   main.append(
-    pageHeading("Today", "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions."),
+    pageHeadingWithScope(
+      "Today",
+      "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions.",
+      options.reportId
+        ? h("span")
+        : scopeTabs(universe, (next) => {
+            window.location.hash = next === "nifty500" ? "#/today?u=nifty500" : "#/today";
+          }),
+    ),
   );
 
   const body = h("div");
@@ -359,11 +425,11 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
       ? Promise.all([getReport(client, options.reportId), settings, statusView]).then(
           ([report, saved, view]) => {
             if (!report) throw new Error("That report was not found.");
-            drawReport(body, report, saved?.pinned ?? [], view);
+            drawReport(body, report, saved?.pinned ?? [], view, report.universe ?? universe);
           },
         )
-      : Promise.all([getRecentReports(client, 40), settings, statusView]).then(
-          ([reports, saved, view]) => drawPair(body, reports, saved?.pinned ?? [], view),
+      : Promise.all([getRecentReports(client, 40, universe), settings, statusView]).then(
+          ([reports, saved, view]) => drawPair(body, reports, saved?.pinned ?? [], view, universe),
         );
 
     request.catch((error: unknown) => {
