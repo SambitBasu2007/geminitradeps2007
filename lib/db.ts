@@ -55,5 +55,14 @@ export async function loadWatchlist(
     .map((row) => (row as { symbol?: unknown }).symbol)
     .filter((symbol): symbol is string => typeof symbol === "string")
     .slice(0, spec.maxSymbols);
-  return symbols.length > 0 ? symbols : [...builtIn].slice(0, spec.maxSymbols);
+  if (symbols.length === 0) return [...builtIn].slice(0, spec.maxSymbols);
+
+  // An earlier seed copied the Nifty 50 list into the Nifty 500 rows. Use the
+  // generated list instead of scanning 50 stocks under a "Nifty 500" label.
+  if (universe === "nifty500" && symbols.every((symbol) => NIFTY50.includes(symbol))) {
+    console.error("The Nifty 500 watchlist holds the Nifty 50 list; using the built-in list.");
+    return [...builtIn].slice(0, spec.maxSymbols);
+  }
+
+  return symbols;
 }
