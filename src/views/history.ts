@@ -20,13 +20,13 @@ import {
   errorMessage,
   getCheck,
   getChecks,
-  getReportHeaders,
+  getRecentReports,
   type CheckRow,
-  type ReportHeaderRow,
+  type ReportRow,
 } from "../data.js";
 import { aiTextBox, checkResultSection, savedCheckWhen } from "./checkResult.js";
 
-function reportRow(kind: "Morning" | "Evening", report: ReportHeaderRow | undefined): HTMLElement {
+function reportRow(kind: "Morning" | "Evening", report: ReportRow | undefined): HTMLElement {
   if (!report) {
     return h(
       "div",
@@ -35,7 +35,7 @@ function reportRow(kind: "Morning" | "Evening", report: ReportHeaderRow | undefi
     );
   }
 
-  const top = (report.top_symbols ?? []).slice(0, 3).map((symbol) => shortSymbol(symbol));
+  const top = report.ranking?.all.slice(0, 3).map((row) => shortSymbol(row.symbol)) ?? [];
   return h(
     "div",
     { class: "row" },
@@ -57,14 +57,14 @@ function reportRow(kind: "Morning" | "Evening", report: ReportHeaderRow | undefi
   );
 }
 
-function reportsPanel(reports: ReportHeaderRow[]): HTMLElement {
+function reportsPanel(reports: ReportRow[]): HTMLElement {
   const panel = h("div", { class: "tile light" });
   if (reports.length === 0) {
     panel.append(h("p", { class: "muted" }, "No reports in this period."));
     return panel;
   }
 
-  const groups = new Map<string, ReportHeaderRow[]>();
+  const groups = new Map<string, ReportRow[]>();
   for (const report of reports) {
     const list = groups.get(report.run_date);
     if (list) list.push(report);
@@ -153,7 +153,7 @@ export function renderHistory(
     body.append(loading());
     try {
       const [reports, checks, status] = await Promise.all([
-        getReportHeaders(client, universe, 200),
+        getRecentReports(client, 200, universe),
         getChecks(client, userId, 100),
         apiFetch<StatusResponse>("/api/status"),
       ]);
@@ -164,7 +164,7 @@ export function renderHistory(
     }
   };
 
-  const draw = (reports: ReportHeaderRow[], checks: CheckRow[], retentionDays: number): void => {
+  const draw = (reports: ReportRow[], checks: CheckRow[], retentionDays: number): void => {
     lede.textContent = `Reports and checks from the last ${retentionDays} days. Older data is deleted automatically.`;
     clear(body);
 

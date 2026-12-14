@@ -14,6 +14,18 @@ export const UNIVERSES: Record<Universe, UniverseSpec> = {
 
 export const DEFAULT_UNIVERSE: Universe = "nifty50";
 
+/**
+ * Times the crons in vercel.json fire, in IST. Vercel runs on UTC, so these
+ * are 02:00 and 11:00 UTC. Change vercel.json and this object together: the
+ * Vercel dashboard is overwritten by vercel.json on the next deploy.
+ */
+export const SCAN_TIMES = {
+  morning: "07:30",
+  morning500: "08:00",
+  evening: "16:30",
+  evening500: "17:00",
+} as const;
+
 /** Default number of Nifty 500 candidates checked in full (40-150). */
 export const STAGE2_DEFAULT = 100;
 

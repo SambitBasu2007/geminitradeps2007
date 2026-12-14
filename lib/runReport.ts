@@ -278,12 +278,10 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
     );
   }
 
-  const hasStockData =
-    universe === "nifty500"
-      ? Object.values(stage1).some((stats) => stats !== null)
-      : ranking.all.length > 0;
-  // A run that scored nothing is never Complete or Partial.
-  const noData = ranking.scanned === 0 || (market.length === 0 && !hasStockData);
+  const hasStockData = ranking.all.length > 0;
+  // A run that scored no stock is never Complete or Partial, even when every
+  // symbol was fetched. An empty list must not look like a good result.
+  const noData = !hasStockData;
   const unavailable = ranking.unavailable.length;
   const unavailableShare = universeSize > 0 ? unavailable / universeSize : 0;
   const partial =
@@ -305,7 +303,13 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   }
   if (unavailable > 0) notes.push(`${unavailable} of ${universeSize} symbols unavailable`);
   if (ranking.scanned === 0) notes.push("no stocks could be scored");
-  else if (noData) notes.push("no market data");
+  else if (!hasStockData) {
+    notes.push(
+      universe === "nifty500" && (ranking.illiquid ?? 0) > 0
+        ? `no stock passed the scan: ${ranking.illiquid} were below the liquidity filter`
+        : "no stocks could be scored",
+    );
+  } else if (market.length === 0) notes.push("no market data");
   const note = notes.length > 0 ? notes.join("; ") : null;
 
   let aiText: string | null = null;

@@ -23,6 +23,84 @@ export interface ScanResult {
   fallbackUsed: boolean;
 }
 
+/**
+ * Full daily charts for every symbol, with the liquidity filter. Used for the
+ * whole universe when the batch pass fails, and when it leaves no candidate.
+ * A symbol whose traded value is unknown stays in the running; an empty result
+ * is never returned while real stock data came back.
+ */
+async function fullChartScan(o: {
+  symbols: string[];
+  budgetMs: number;
+  minTradedValue: number;
+  candidateCount: number;
+}): Promise<ScanResult> {
+  const charts = await fetchMany(
+    o.symbols,
+    { range: "1y", interval: "1d" },
+    FETCH_CONCURRENCY,
+    o.budgetMs,
+  );
+
+  const stage1: Record<string, StockStats | null> = {};
+  const eligibleStats: Record<string, StockStats | null> = {};
+  let illiquid = 0;
+  let timedOut = false;
+
+  for (let i = 0; i < o.symbols.length; i++) {
+    const symbol = o.symbols[i]!;
+    const chart = charts[i];
+    if (!chart?.ok) {
+      stage1[symbol] = null;
+      if (chart?.error === "time budget") timedOut = true;
+      continue;
+    }
+
+    const stats = computeStock(chart.data.bars, chart.data.gmtoffset);
+    stage1[symbol] = stats;
+    if (!stats) continue;
+
+    const last = chart.data.bars[chart.data.bars.length - 1];
+    const tradedValue = last ? last.c * last.v : Number.NaN;
+    if (Number.isFinite(tradedValue) && tradedValue > 0 && tradedValue < o.minTradedValue) {
+      illiquid++;
+      continue;
+    }
+    eligibleStats[symbol] = stats;
+  }
+
+  let candidates = selectCandidates(
+    eligibleStats,
+    new Set(Object.keys(eligibleStats)),
+    o.candidateCount,
+  );
+  if (candidates.length === 0) {
+    // Every stock was filtered out: rank what came back rather than save an
+    // empty "Complete" report.
+    candidates = selectCandidates(stage1, new Set(Object.keys(stage1)), o.candidateCount);
+  }
+
+  const candidateStats: Record<string, StockStats | null> = {};
+  for (const symbol of candidates) candidateStats[symbol] = stage1[symbol] ?? null;
+  const base = buildRanking(candidateStats);
+
+  return {
+    ranking: {
+      ...base,
+      unavailable: o.symbols.filter((symbol) => !stage1[symbol]),
+      scanned: o.symbols.filter((symbol) => stage1[symbol]).length,
+      universe: "nifty500",
+      universeSize: o.symbols.length,
+      candidates: candidates.length,
+      illiquid,
+      fallbackUsed: true,
+    },
+    stage1,
+    timedOut,
+    fallbackUsed: true,
+  };
+}
+
 function selectCandidates(
   stage1: Record<string, StockStats | null>,
   eligible: Set<string>,
@@ -88,66 +166,14 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
   );
 
   const minTradedValue = o.minTradedValue ?? 50_000_000;
+  const candidateCount = clampCandidates(o.candidates ?? STAGE2_DEFAULT);
   if (
     symbols.length > 0 &&
     Object.keys(spark.series).length === 0 &&
     (spark.failed.length > 0 || spark.timedOut)
   ) {
-    const remaining = Math.max(0, budgetMs - (Date.now() - started));
-    const charts = await fetchMany(
-      symbols,
-      { range: "1y", interval: "1d" },
-      FETCH_CONCURRENCY,
-      remaining,
-    );
-    const stage1: Record<string, StockStats | null> = {};
-    const eligibleStats: Record<string, StockStats | null> = {};
-    const eligible = new Set<string>();
-    let illiquid = 0;
-    let chartTimedOut = false;
-
-    for (let i = 0; i < symbols.length; i++) {
-      const symbol = symbols[i]!;
-      const chart = charts[i];
-      if (!chart?.ok) {
-        stage1[symbol] = null;
-        if (chart?.error === "time budget") chartTimedOut = true;
-        continue;
-      }
-
-      const stats = computeStock(chart.data.bars, chart.data.gmtoffset);
-      stage1[symbol] = stats;
-      if (!stats) continue;
-
-      const last = chart.data.bars[chart.data.bars.length - 1];
-      const tradedValue = last ? last.c * last.v : Number.NaN;
-      if (Number.isFinite(tradedValue) && tradedValue >= minTradedValue) {
-        eligibleStats[symbol] = stats;
-        eligible.add(symbol);
-      } else {
-        illiquid++;
-      }
-    }
-
-    const candidateCount = clampCandidates(o.candidates ?? STAGE2_DEFAULT);
-    const candidates = selectCandidates(eligibleStats, eligible, candidateCount);
-    const candidateStats: Record<string, StockStats | null> = {};
-    for (const symbol of candidates) candidateStats[symbol] = eligibleStats[symbol] ?? null;
-    const base = buildRanking(candidateStats);
-    const unavailable = symbols.filter((symbol) => !stage1[symbol]);
-    const scanned = symbols.filter((symbol) => stage1[symbol]).length;
-    const ranking: Ranking = {
-      ...base,
-      unavailable,
-      scanned,
-      universe: "nifty500",
-      universeSize: symbols.length,
-      candidates: candidates.length,
-      illiquid,
-      fallbackUsed: true,
-    };
-    const timedOut = spark.timedOut || chartTimedOut;
-    return { ranking, stage1, timedOut, fallbackUsed: true };
+    const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
+    return fullChartScan({ symbols, budgetMs: remaining, minTradedValue, candidateCount });
   }
 
   const stage1: Record<string, StockStats | null> = {};
@@ -166,23 +192,29 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
     if (!stats || !series) continue;
     const price = series.regularMarketPrice;
     const volume = series.regularMarketVolume;
-    if (
+    const known =
       typeof price === "number" &&
       typeof volume === "number" &&
       Number.isFinite(price) &&
       Number.isFinite(volume) &&
       price >= 0 &&
-      volume >= 0 &&
-      price * volume >= minTradedValue
-    ) {
-      eligible.add(symbol);
-    } else {
+      volume >= 0;
+
+    // The batch endpoint often leaves the volume out. Keep those symbols: the
+    // full chart in Stage 2 carries the real volume. A filter on missing data
+    // would drop the whole universe and leave an empty report.
+    if (known && price * volume < minTradedValue) {
       illiquid++;
+      continue;
     }
+    eligible.add(symbol);
   }
 
-  const candidateCount = clampCandidates(o.candidates ?? STAGE2_DEFAULT);
-  const candidates = selectCandidates(stage1, eligible, candidateCount);
+  let candidates = selectCandidates(stage1, eligible, candidateCount);
+  if (candidates.length === 0) {
+    const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
+    return fullChartScan({ symbols, budgetMs: remaining, minTradedValue, candidateCount });
+  }
 
   const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
   const charts = await fetchMany(

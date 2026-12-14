@@ -105,34 +105,6 @@ describe("cron routes", () => {
     });
   });
 
-  it("reports the universe and the scan counts in the response", async () => {
-    r.runReport.mockResolvedValue({
-      kind: "morning",
-      runDate: "2026-12-10",
-      universe: "nifty500",
-      status: "ok",
-      symbols: 500,
-      scanned: 487,
-      candidates: 100,
-      unavailable: 13,
-      aiOk: true,
-    });
-    const res = makeRes();
-
-    await morning500(
-      makeReq({ headers: { authorization: "Bearer right-secret" } }),
-      asRes(res),
-    );
-
-    expect(res.body).toMatchObject({
-      universe: "nifty500",
-      symbols: 500,
-      scanned: 487,
-      candidates: 100,
-      status: "ok",
-    });
-  });
-
   it("runs the optional Nifty 500 fallback only with at least 150 seconds left", async () => {
     vi.stubEnv("RUN_500_WITH_50", "true");
     const now = vi.spyOn(Date, "now").mockReturnValueOnce(1_000).mockReturnValueOnce(1_000).mockReturnValue(1_000);

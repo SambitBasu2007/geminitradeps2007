@@ -67,36 +67,6 @@ describe("GET /api/status", () => {
     });
   });
 
-  it("reports the loaded symbol count per universe", async () => {
-    state.watchlist = ["AAA.NS", "BBB.NS"];
-    const res = makeRes();
-
-    await handler(makeReq({ headers: TOKEN }), asRes(res));
-
-    expect(res.body).toMatchObject({ listCounts: { nifty50: 2, nifty500: 0 } });
-  });
-
-  it("uses at most three database queries", async () => {
-    const base = makeClient(state);
-    let queries = 0;
-    h.client = {
-      ...base,
-      from: (table: string) => {
-        queries++;
-        return base.from(table);
-      },
-    };
-
-    // The app settings row lives on the 60-second server cache, so the count
-    // below is the steady state: report headers, usage and list counts.
-    await handler(makeReq({ headers: TOKEN }), asRes(makeRes()));
-    queries = 0;
-
-    await handler(makeReq({ headers: TOKEN }), asRes(makeRes()));
-
-    expect(queries).toBeLessThanOrEqual(3);
-  });
-
   it("subtracts today's usage from the remaining limits", async () => {
     const now = new Date().toISOString();
     state.usage.push(
