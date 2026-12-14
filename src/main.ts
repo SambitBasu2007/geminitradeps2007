@@ -138,9 +138,16 @@ function mount(client: SupabaseClient): void {
     draw();
   });
 
-  client.auth.onAuthStateChange((_event, session) => {
+  client.auth.onAuthStateChange((event, session) => {
+    // Token refresh and the first session must not re-render the page, and a
+    // repeated sign-in event for the same user changes nothing.
+    if (event === "TOKEN_REFRESHED" || event === "INITIAL_SESSION") return;
+
+    const next = session ? { id: session.user.id, email: session.user.email ?? null } : null;
+    if (next && user?.id === next.id) return;
+
     signedIn = Boolean(session);
-    user = session ? { id: session.user.id, email: session.user.email ?? null } : null;
+    user = next;
     draw();
   });
 

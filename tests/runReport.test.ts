@@ -28,6 +28,11 @@ const EVENING_NOW = Date.UTC(2026, 11, 10, 12, 0); // 17:30 IST
 
 let state: FakeState;
 
+/** A Nifty 500 sized list that clears the 400-symbol guard. */
+function bigNifty500(): string[] {
+  return Array.from({ length: 450 }, (_, i) => `S${i}.NS`);
+}
+
 function seedRanking(): Ranking {
   return {
     all: [
@@ -63,11 +68,11 @@ afterEach(() => {
 });
 
 describe("runReport", () => {
-  it("skips a weekend without fetching or calling Gemini", async () => {
+  it("skips a weekend without writing a row, fetching or calling Gemini", async () => {
     const result = await runReport("morning", { now: Date.UTC(2026, 11, 12, 3, 0) });
 
-    expect(result).toMatchObject({ kind: "morning", status: "skipped", runDate: "2026-12-12" });
-    expect(state.reports[0]).toMatchObject({ status: "skipped", note: "weekend" });
+    expect(result).toEqual({ skipped: "weekend" });
+    expect(state.reports).toEqual([]);
     expect(y.fetchMany).not.toHaveBeenCalled();
     expect(g.generateText).not.toHaveBeenCalled();
   });
@@ -99,7 +104,7 @@ describe("runReport", () => {
   });
 
   it("keeps same-day reports separate by universe", async () => {
-    state.watchlist = ["AAA.NS"];
+    state.watchlist = bigNifty500();
     y.fetchMany.mockImplementation(async (symbols: string[]) =>
       symbols.map((symbol) => chartResult(symbol, 100, DATE)),
     );
@@ -138,22 +143,52 @@ describe("runReport", () => {
   });
 
   it("marks the chart fallback partial even when only illiquid stock data remains", async () => {
-    state.watchlist = ["AAA.NS"];
-    y.fetchSparkMany.mockResolvedValue({
-      series: {},
-      missing: ["AAA.NS"],
-      failed: ["AAA.NS"],
-      timedOut: false,
-    });
+    state.watchlist = bigNifty500();
+    y.fetchSparkMany.mockResolvedValue({ series: {}, missing: [], failed: ["ALL"], timedOut: false });
     y.fetchMany.mockImplementation(async (symbols: string[]) =>
       symbols.map((symbol) => (symbol.startsWith("^") ? failed() : chartResult(symbol, 100, DATE))),
     );
 
     const result = await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
 
-    expect(result).toMatchObject({ status: "partial", scanned: 1, unavailable: 0 });
-    expect(state.reports[0]).toMatchObject({ status: "partial" });
+    expect(result).toMatchObject({ status: "partial", universe: "nifty500" });
+    expect(state.reports[0]).toMatchObject({ status: "partial", universe: "nifty500" });
     expect(state.reports[0]?.note).toContain("batch scan fallback used");
+  });
+
+  it("fails a Nifty 500 run with an empty list and never saves Complete", async () => {
+    state.watchlist = [];
+
+    const result = await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
+
+    expect(result).toMatchObject({ status: "failed", scanned: 0, symbols: 0, universe: "nifty500" });
+    expect(state.reports[0]).toMatchObject({ status: "failed", universe: "nifty500" });
+    expect(String(state.reports[0]?.note)).toContain("list is empty. Run the seed.");
+    expect(y.fetchMany).not.toHaveBeenCalled();
+    expect(y.fetchSparkMany).not.toHaveBeenCalled();
+  });
+
+  it("fails a Nifty 500 run when the list has fewer than 400 symbols", async () => {
+    state.watchlist = Array.from({ length: 50 }, (_, i) => `S${i}.NS`);
+
+    const result = await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
+
+    expect(result).toMatchObject({ status: "failed", symbols: 50, scanned: 0 });
+    expect(String(state.reports[0]?.note)).toContain(
+      "The Nifty 500 list has 50 symbols (expected about 500). Run the seed.",
+    );
+    expect(y.fetchSparkMany).not.toHaveBeenCalled();
+  });
+
+  it("writes the first three symbols as top_symbols", async () => {
+    y.fetchMany.mockImplementation(async (symbols: string[]) =>
+      symbols.map((symbol) => chartResult(symbol, 100, DATE)),
+    );
+
+    await runReport("morning", { now: MORNING_NOW });
+
+    const row = state.reports.find((item) => item.kind === "morning");
+    expect(row?.top_symbols).toEqual(["AAA.NS", "BBB.NS"]);
   });
 
   it("marks a run partial when 12 of 50 symbols are missing", async () => {

@@ -381,6 +381,8 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             ? `${dateLabel(status.evening500.run_date)} · ${statusText(status.evening500.status)}`
             : "Never",
         ],
+        ["Nifty 50 list", `${status.listCounts.nifty50} symbols`],
+        ["Nifty 500 list", `${status.listCounts.nifty500} symbols`],
         ["Gemini", status.geminiConfigured ? "Configured" : "Not configured"],
         ["Retention", `${status.retentionDays} days`],
         ["Checks per day", String(status.limits.check)],
@@ -388,6 +390,14 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         ["Rescans per day", String(status.limits.rescan)],
       ]),
     );
+    if (status.listCounts.nifty500 < 400) {
+      statusSection.append(
+        notice(
+          "warn",
+          `The Nifty 500 list has ${status.listCounts.nifty500} symbols. Run the seed (see the README).`,
+        ),
+      );
+    }
     if (!status.holidaysConfigured) {
       statusSection.append(
         notice("warn", "The holiday list is empty or out of date. Reports will run on market holidays."),

@@ -37,6 +37,7 @@ create table public.reports (
   review jsonb,
   ai_text text,
   ai_error text,
+  top_symbols text[],
   created_at timestamptz not null default now(),
   unique (run_date, kind)
 );

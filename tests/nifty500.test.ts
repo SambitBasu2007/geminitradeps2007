@@ -1,6 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { Ranking, ReportContent, StockStats } from "../shared/types.js";
-import { clampCandidates, isUniverse, UNIVERSES } from "../lib/config.js";
+import { clampCandidates, isUniverse, NIFTY50, UNIVERSES } from "../lib/config.js";
+import { latestByKind } from "../src/data.js";
+import { illiquidLine, scanLine } from "../src/scanLine.js";
 import { computeStock, computeStockFromCloses } from "../lib/indicators.js";
 import { buildPrompt } from "../lib/prompts.js";
 import { reportToText } from "../lib/reportText.js";
@@ -240,6 +242,81 @@ describe("scope routing", () => {
 
     expect(fifty.map((report) => report.universe)).toEqual(["nifty50"]);
     expect(fiveHundred.map((report) => report.universe)).toEqual(["nifty500"]);
+  });
+});
+
+describe("Nifty 500 list guard", () => {
+  it("is either the empty placeholder or a real list, never a copy of Nifty 50", () => {
+    // The list comes from NSE's CSV through `npm run list:500`. An empty list is
+    // allowed only because the report refuses to run and the Settings screen
+    // shows the seed warning; a real list must be complete and unique.
+    expect(NIFTY500.length === 0 || NIFTY500.length >= 400).toBe(true);
+    if (NIFTY500.length > 0) {
+      expect(new Set(NIFTY500).size).toBe(NIFTY500.length);
+      expect(NIFTY500).not.toEqual(NIFTY50);
+      expect(NIFTY500.every((symbol) => symbol.endsWith(".NS"))).toBe(true);
+    }
+  });
+});
+
+describe("Nifty 500 scan line", () => {
+  const ranking: Ranking = {
+    all: [],
+    unavailable: [],
+    scanned: 487,
+    weakDay: false,
+    bestScore: 40,
+    universe: "nifty500",
+    universeSize: 500,
+    candidates: 100,
+    illiquid: 13,
+  };
+
+  it("prints the real counts and the liquidity line", () => {
+    expect(scanLine(ranking, "nifty500")).toEqual({
+      main: "Scanned 487 of 500 stocks. The strongest 100 were checked in full.",
+      note: "The first pass uses closing prices only; volume is checked for the strongest 100.",
+    });
+    expect(illiquidLine(ranking)).toBe("13 stocks below the liquidity filter were not ranked.");
+  });
+
+  it("never prints 0 of 0 and says nothing for Nifty 50", () => {
+    expect(
+      scanLine({ ...ranking, scanned: 0, universeSize: 0, candidates: undefined }, "nifty500"),
+    ).toBeNull();
+    expect(scanLine({ ...ranking, universeSize: 0 }, "nifty500")).toBeNull();
+    expect(scanLine({ ...ranking, candidates: undefined }, "nifty500")).toBeNull();
+    expect(scanLine({ ...ranking, universe: "nifty50" }, "nifty50")).toBeNull();
+    expect(illiquidLine({ ...ranking, illiquid: 0 })).toBeNull();
+  });
+
+  it("describes the full-chart fallback", () => {
+    expect(scanLine({ ...ranking, fallbackUsed: true }, "nifty500")?.main).toContain(
+      "Full daily charts were used",
+    );
+  });
+});
+
+describe("Today report choice", () => {
+  const row = (kind: string, run_date: string, status: string) => ({ kind, run_date, status });
+
+  it("prefers the newest complete report of each kind", () => {
+    const picked = latestByKind([
+      row("morning", "2026-12-12", "skipped"),
+      row("morning", "2026-12-11", "ok"),
+      row("evening", "2026-12-13", "failed"),
+      row("evening", "2026-12-12", "partial"),
+    ]);
+
+    expect(picked.morning?.run_date).toBe("2026-12-11");
+    expect(picked.evening?.run_date).toBe("2026-12-12");
+  });
+
+  it("falls back to the newest failed or skipped report so the reason stays visible", () => {
+    const picked = latestByKind([row("evening", "2026-12-13", "failed")]);
+
+    expect(picked.evening?.status).toBe("failed");
+    expect(picked.morning).toBeNull();
   });
 });
 

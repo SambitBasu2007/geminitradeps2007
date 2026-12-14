@@ -12,6 +12,11 @@ interface CacheEntry<T> {
 }
 
 const STORAGE_PREFIX = "nse-day-trader-cache:";
+/** One entry larger than this is kept in memory only. */
+const MAX_ENTRY_CHARS = 200_000;
+/** The whole session-storage mirror stays under about 2 MB. */
+const MAX_TOTAL_CHARS = 2_000_000;
+
 const memory = new Map<string, CacheEntry<unknown>>();
 const pending = new Map<string, Promise<unknown>>();
 
@@ -43,6 +48,39 @@ function read<T>(key: string, target: CacheStorageLike | null): CacheEntry<T> | 
   }
 }
 
+/** Drop the oldest mirrored entries until the mirror fits the size budget. */
+function trim(target: CacheStorageLike, incoming: number): void {
+  try {
+    const entries: Array<{ key: string; expiresAt: number; size: number }> = [];
+    let total = 0;
+    for (let index = 0; index < target.length; index++) {
+      const key = target.key(index);
+      if (!key?.startsWith(STORAGE_PREFIX)) continue;
+      const raw = target.getItem(key);
+      if (!raw) continue;
+      const size = raw.length;
+      total += size;
+      let expiresAt = Number.MAX_SAFE_INTEGER;
+      try {
+        const parsed = JSON.parse(raw) as { expiresAt?: unknown };
+        if (typeof parsed.expiresAt === "number") expiresAt = parsed.expiresAt;
+      } catch {
+        expiresAt = 0;
+      }
+      entries.push({ key, expiresAt, size });
+    }
+
+    entries.sort((a, b) => a.expiresAt - b.expiresAt);
+    for (const entry of entries) {
+      if (total + incoming <= MAX_TOTAL_CHARS) break;
+      target.removeItem(entry.key);
+      total -= entry.size;
+    }
+  } catch {
+    // Cache trimming is optional; the fetched value remains usable in memory.
+  }
+}
+
 /** Reuse a successful result for a short period, including across page reloads. */
 export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
   const target = storage();
@@ -56,7 +94,11 @@ export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): P
     const entry = { expiresAt: Date.now() + ttlMs, value };
     memory.set(key, entry);
     try {
-      target?.setItem(`${STORAGE_PREFIX}${key}`, JSON.stringify(entry));
+      const serialized = JSON.stringify(entry);
+      if (serialized.length <= MAX_ENTRY_CHARS) {
+        trim(target as CacheStorageLike, serialized.length);
+        target?.setItem(`${STORAGE_PREFIX}${key}`, serialized);
+      }
     } catch {
       // Cache storage is optional; the fetched value remains usable in memory.
     }

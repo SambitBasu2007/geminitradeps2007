@@ -6,6 +6,7 @@ import { apiFetch, type AppSettings, type StatusResponse } from "../api.js";
 import { h, on, clear } from "../dom.js";
 import { dateLabel, level, pct, price, shortDate, shortSymbol, signClass, timeIst } from "../fmt.js";
 import { scopedHash } from "../router.js";
+import { illiquidLine, scanLine } from "../scanLine.js";
 import {
   errorBox,
   loading,
@@ -227,7 +228,19 @@ function drawReport(
   universe: Universe = "nifty50",
 ): void {
   clear(panel);
+
+  // Always say which report this is: scope, kind and date.
+  const reportUniverse = report.universe ?? universe;
   panel.append(
+    h(
+      "p",
+      { class: "small" },
+      h(
+        "strong",
+        null,
+        `${UNIVERSES[reportUniverse].label} · ${report.kind === "morning" ? "Morning" : "Evening"}, ${shortDate(report.run_date)}`,
+      ),
+    ),
     h(
       "p",
       { class: "small" },
@@ -243,38 +256,25 @@ function drawReport(
     return;
   }
 
-  if (report.note) panel.append(h("p", { class: "small muted" }, report.note));
+  if (report.status === "failed") {
+    panel.append(
+      notice("warn", report.note ?? "This run failed before it could rank any stocks."),
+    );
+  } else if (report.note) {
+    panel.append(h("p", { class: "small muted" }, report.note));
+  }
 
   const ranking = report.ranking ?? EMPTY_RANKING;
 
-  if (ranking.universe === "nifty500") {
-    const total = ranking.universeSize ?? ranking.scanned;
-    const candidates = ranking.candidates ?? ranking.all.length;
+  // The scan line is shown only when the numbers are real. Never "0 of 0".
+  const scan = scanLine(ranking, reportUniverse);
+  if (scan) {
     panel.append(
-      h(
-        "p",
-        { class: "small" },
-        ranking.fallbackUsed
-          ? `Batch scan unavailable. Full daily charts were used for the available symbols (${ranking.scanned} of ${total}).`
-          : `Scanned ${ranking.scanned} of ${total} stocks. The strongest ${candidates} were checked in full.`,
-      ),
-      h(
-        "p",
-        { class: "small muted" },
-        ranking.fallbackUsed
-          ? "This report used the full-chart fallback and is marked partial."
-          : `The first pass uses closing prices only; volume is checked for the strongest ${candidates}.`,
-      ),
+      h("p", { class: "small" }, scan.main),
+      h("p", { class: "small muted" }, scan.note),
     );
-    if ((ranking.illiquid ?? 0) > 0) {
-      panel.append(
-        h(
-          "p",
-          { class: "small muted" },
-          `${ranking.illiquid} stocks below the liquidity filter were not ranked.`,
-        ),
-      );
-    }
+    const illiquid = illiquidLine(ranking);
+    if (illiquid) panel.append(h("p", { class: "small muted" }, illiquid));
   }
 
   panel.append(
