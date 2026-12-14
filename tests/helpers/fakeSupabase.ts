@@ -11,6 +11,7 @@ export interface ReportRow {
   review?: unknown;
   ai_text?: string | null;
   ai_error?: string | null;
+  top_symbols?: string[] | null;
   created_at?: string;
 }
 

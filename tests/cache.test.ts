@@ -31,6 +31,29 @@ describe("short-lived cache", () => {
     expect(load).toHaveBeenCalledTimes(2);
   });
 
+  it("keeps a non-persisted value in memory only", async () => {
+    const store = new Map<string, string>();
+    vi.stubGlobal("window", {
+      sessionStorage: {
+        getItem: (key: string) => store.get(key) ?? null,
+        setItem: (key: string, value: string) => void store.set(key, value),
+        removeItem: (key: string) => void store.delete(key),
+        key: (index: number) => Array.from(store.keys())[index] ?? null,
+        get length() {
+          return store.size;
+        },
+      },
+    });
+    const load = vi.fn().mockResolvedValue("value");
+
+    await cached("cache-test:memory", 10_000, load, { persist: false });
+    await cached("cache-test:memory", 10_000, load, { persist: false });
+
+    expect(store.size).toBe(0);
+    expect(load).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
+
   it("invalidates only matching keys", async () => {
     const target = vi.fn().mockResolvedValue("value");
     const other = vi.fn().mockResolvedValue("other");

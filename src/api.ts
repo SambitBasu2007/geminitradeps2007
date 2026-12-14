@@ -62,7 +62,10 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
 
   const method = (init.method ?? "GET").toUpperCase();
   if (path === "/api/status" && method === "GET") {
-    return cached(`api:status:${data.session?.user.id ?? "anonymous"}`, 30_000, request);
+    // Kept in memory only: a page reload must show a run that just finished.
+    return cached(`api:status:${data.session?.user.id ?? "anonymous"}`, 60_000, request, {
+      persist: false,
+    });
   }
   return request();
 }
@@ -92,6 +95,8 @@ export interface StatusResponse {
   evening: { run_date: string; status: string; created_at: string } | null;
   morning500: { run_date: string; status: string; created_at: string } | null;
   evening500: { run_date: string; status: string; created_at: string } | null;
+  /** Rows loaded per universe; a low Nifty 500 count means the seed is missing. */
+  listCounts: { nifty50: number; nifty500: number };
   nifty500Enabled: boolean;
   universeSettings: UniverseSettings;
   holidaysConfigured: boolean;

@@ -40,6 +40,36 @@ interface RunOptions {
   universe?: Universe;
 }
 
+function hasUsableRanking(value: unknown, universe: Universe): boolean {
+  if (typeof value !== "object" || value === null) return false;
+  const ranking = value as {
+    all?: unknown;
+    scanned?: unknown;
+    universe?: unknown;
+    universeSize?: unknown;
+    candidates?: unknown;
+  };
+  if (
+    !Array.isArray(ranking.all) ||
+    ranking.all.length === 0 ||
+    typeof ranking.scanned !== "number" ||
+    ranking.scanned <= 0 ||
+    (ranking.universe !== undefined && ranking.universe !== universe)
+  ) {
+    return false;
+  }
+  if (
+    universe === "nifty500" &&
+    (typeof ranking.universeSize !== "number" ||
+      ranking.universeSize < 400 ||
+      typeof ranking.candidates !== "number" ||
+      ranking.candidates <= 0)
+  ) {
+    return false;
+  }
+  return true;
+}
+
 const FETCH_CONCURRENCY = 6;
 const FETCH_BUDGET_MS = 80_000;
 const SCAN_BUDGET_MS = 200_000;
@@ -121,15 +151,20 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   if (!opts.force) {
     let query = client
       .from("reports")
-      .select("status")
+      .select("status,ranking")
       .eq("run_date", runDate)
       .eq("kind", kind)
       .eq("universe", universe);
     const { data, error } = await query.maybeSingle();
     if (error) throw new Error(error.message);
 
-    const status = (data as { status?: string } | null)?.status;
-    if (status === "ok" || status === "partial") return { skipped: "already done" };
+    const saved = data as { status?: string; ranking?: unknown } | null;
+    if (
+      (saved?.status === "ok" || saved?.status === "partial") &&
+      hasUsableRanking(saved.ranking, universe)
+    ) {
+      return { skipped: "already done" };
+    }
   }
 
   const watchlist = await loadWatchlist(client, universe);

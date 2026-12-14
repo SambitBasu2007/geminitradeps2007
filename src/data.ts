@@ -25,8 +25,16 @@ export interface ReportRow {
   review: Review | null;
   ai_text: string | null;
   ai_error: string | null;
+  /** First three ranked symbols, written by runReport for the History list. */
+  top_symbols?: string[] | null;
   created_at: string;
 }
+
+/** The report columns the History list needs: no ranking and no AI text. */
+export type ReportHeaderRow = Pick<
+  ReportRow,
+  "id" | "run_date" | "kind" | "universe" | "status" | "note" | "created_at" | "top_symbols"
+>;
 
 export interface CheckRow {
   id: string;
@@ -73,13 +81,21 @@ function fail(error: { message: string }): never {
   throw new Error(error.message);
 }
 
+/** The shape both column-fallback readers return. */
+interface Rows {
+  data: unknown[] | null;
+  error: { message: string } | null;
+}
+
 /** Newest reports first for one universe, up to `limit` rows. */
 export function getRecentReports(
   client: SupabaseClient,
   limit = 60,
   universe: Universe = DEFAULT_UNIVERSE,
 ): Promise<ReportRow[]> {
-  return cached(`reports:recent:${universe}:${limit}`, 2 * 60_000, async () => {
+  // Reports change twice a day. A page reload must see a new report at once,
+  // so this one is kept in memory only.
+  return cached(`reports:recent:${universe}:${limit}`, 60_000, async () => {
     let query = client
       .from("reports")
       .select("*")
@@ -93,32 +109,80 @@ export function getRecentReports(
       if (a.run_date !== b.run_date) return a.run_date < b.run_date ? 1 : -1;
       return String(a.created_at) < String(b.created_at) ? 1 : -1;
     });
-  });
+  }, { persist: false });
+}
+
+/** Light report headers for one universe, newest first. No JSON columns. */
+export function getReportHeaders(
+  client: SupabaseClient,
+  universe: Universe = DEFAULT_UNIVERSE,
+  limit = 200,
+): Promise<ReportHeaderRow[]> {
+  return cached(`reports:headers:${universe}:${limit}`, 60_000, async () => {
+    const select = "id,run_date,kind,universe,status,note,created_at";
+    const read = async (columns: string): Promise<Rows> => {
+      const result = await client
+        .from("reports")
+        .select(columns)
+        .eq("universe", universe)
+        .order("run_date", { ascending: false })
+        .limit(limit);
+      return { data: result.data as unknown[] | null, error: result.error };
+    };
+
+    let { data, error } = await read(`${select},top_symbols`);
+    // A database without supabase/nifty500_fix.sql has no top_symbols column.
+    if (error && error.message.includes("top_symbols")) ({ data, error } = await read(select));
+    if (error) fail(error);
+
+    return ((data ?? []) as ReportHeaderRow[]).slice().sort((a, b) => {
+      if (a.run_date !== b.run_date) return a.run_date < b.run_date ? 1 : -1;
+      return String(a.created_at) < String(b.created_at) ? 1 : -1;
+    });
+  }, { persist: false });
 }
 
 /** One report by id, or null when it no longer exists. */
 export function getReport(client: SupabaseClient, id: string): Promise<ReportRow | null> {
-  return cached(`reports:one:${id}`, 2 * 60_000, async () => {
-    const { data, error } = await client.from("reports").select("*").eq("id", id).maybeSingle();
-    if (error) fail(error);
-    return (data as ReportRow | null) ?? null;
-  });
+  return cached(
+    `reports:one:${id}`,
+    60_000,
+    async () => {
+      const { data, error } = await client.from("reports").select("*").eq("id", id).maybeSingle();
+      if (error) fail(error);
+      return (data as ReportRow | null) ?? null;
+    },
+    { persist: false },
+  );
+}
+
+/**
+ * The report a Today tab shows: the newest complete one of that kind, else the
+ * newest failed or skipped one so a holiday or a failure stays visible.
+ */
+function pickForKind<T extends { kind: string; status: string }>(
+  reports: T[],
+  kind: "morning" | "evening",
+): T | null {
+  const ofKind = reports.filter((row) => row.kind === kind);
+  return ofKind.find((row) => row.status === "ok" || row.status === "partial") ?? ofKind[0] ?? null;
 }
 
 /** The latest report of each kind, for the Today tabs. */
-export function latestByKind(reports: ReportRow[]): {
-  morning: ReportRow | null;
-  evening: ReportRow | null;
-} {
+export function latestByKind<T extends { kind: string; status: string }>(
+  reports: T[],
+): { morning: T | null; evening: T | null } {
   return {
-    morning: reports.find((row) => row.kind === "morning") ?? null,
-    evening: reports.find((row) => row.kind === "evening") ?? null,
+    morning: pickForKind(reports, "morning"),
+    evening: pickForKind(reports, "evening"),
   };
 }
 
 /** The newest report that carries a ranking, evening preferred on a tie. */
 export function latestRanked(reports: ReportRow[]): ReportRow | null {
-  const ranked = reports.filter((row) => row.ranking !== null);
+  const ranked = reports.filter(
+    (row) => row.ranking !== null && (row.status === "ok" || row.status === "partial"),
+  );
   const newest = ranked[0] ?? null;
   if (!newest) return null;
   return ranked.find((row) => row.run_date === newest.run_date && row.kind === "evening") ?? newest;
@@ -154,13 +218,21 @@ export function getWatchlist(
   client: SupabaseClient,
   universe: Universe = DEFAULT_UNIVERSE,
 ): Promise<WatchlistRow[]> {
-  return cached(`watchlist:${universe}`, 60_000, async () => {
-    const { data, error } = await client
-      .from("watchlist")
-      .select("symbol,position,universe")
-      .eq("universe", universe)
-      .order("position", { ascending: true })
-      .limit(UNIVERSES[universe].maxSymbols);
+  return cached(`watchlist:${universe}`, 5 * 60_000, async () => {
+    const read = async (columns: string): Promise<Rows> => {
+      const result = await client
+        .from("watchlist")
+        .select(columns)
+        .eq("universe", universe)
+        .order("position", { ascending: true })
+        .limit(UNIVERSES[universe].maxSymbols);
+      return { data: result.data as unknown[] | null, error: result.error };
+    };
+
+    let { data, error } = await read("symbol,position,universe");
+    // A database without the universe column in watchlist: fall back to the
+    // plain read so the list still loads.
+    if (error && error.message.includes("universe")) ({ data, error } = await read("symbol,position"));
     if (error) fail(error);
 
     return ((data ?? []) as WatchlistRow[]).map((row) => ({
@@ -176,7 +248,7 @@ function storedNumber(value: unknown, fallback: number): number {
 }
 
 export function getSettings(client: SupabaseClient, userId: string): Promise<SettingsRow | null> {
-  return cached(`settings:${userId}`, 60_000, async () => {
+  return cached(`settings:${userId}`, 5 * 60_000, async () => {
     const { data, error } = await client
       .from("settings")
       .select(

@@ -32,7 +32,7 @@ beforeEach(() => {
 });
 
 describe("scanUniverse Nifty 500", () => {
-  it("excludes symbols without enough confirmed traded value", async () => {
+  it("excludes symbols with a confirmed low traded value", async () => {
     y.fetchSparkMany.mockResolvedValue({
       series: {
         "LIQ.NS": sparkSeries("LIQ.NS", 100, 1_000),
@@ -55,7 +55,7 @@ describe("scanUniverse Nifty 500", () => {
     });
 
     expect(y.fetchMany).toHaveBeenCalledWith(
-      ["LIQ.NS"],
+      ["LIQ.NS", "UNKNOWN-LIQ.NS"],
       { range: "1y", interval: "1d" },
       expect.any(Number),
       expect.any(Number),
@@ -63,10 +63,35 @@ describe("scanUniverse Nifty 500", () => {
     expect(result.ranking).toMatchObject({
       scanned: 3,
       unavailable: [],
-      illiquid: 2,
-      candidates: 1,
+      illiquid: 1,
+      candidates: 2,
     });
-    expect(result.ranking.all.map((row) => row.symbol)).toEqual(["LIQ.NS"]);
+    expect(result.ranking.all.map((row) => row.symbol)).toEqual(["LIQ.NS", "UNKNOWN-LIQ.NS"]);
+  });
+
+  it("still ranks stocks when the batch pass has no volume", async () => {
+    // The spark endpoint often leaves regularMarketVolume out. That must not
+    // empty the whole Nifty 500 report.
+    const symbols = ["A.NS", "B.NS", "C.NS"];
+    y.fetchSparkMany.mockResolvedValue({
+      series: Object.fromEntries(symbols.map((symbol) => [symbol, sparkSeries(symbol)])),
+      missing: [],
+      failed: [],
+      timedOut: false,
+    });
+    y.fetchMany.mockImplementation(async (requested: string[]) =>
+      requested.map((symbol) => chartResult(symbol, 102, "2026-12-10")),
+    );
+
+    const result = await scanUniverse({
+      universe: "nifty500",
+      symbols,
+      budgetMs: 1_000,
+      minTradedValue: 50_000_000,
+    });
+
+    expect(result.ranking.all).toHaveLength(3);
+    expect(result.ranking.scanned).toBe(3);
   });
 
   it("uses full-chart fallback when every spark batch fails", async () => {
