@@ -240,7 +240,7 @@ successful report.
 | `/api/cron/evening-500` | GET | `CRON_SECRET` | Build the Nifty 500 evening report with the review |
 | `/api/check` | POST | signed-in | One opening-range trade check, optional Gemini explain |
 | `/api/rescan` | POST | signed-in | Re-rank the watchlist; 10-minute in-memory cache |
-| `/api/status` | GET | signed-in | Latest report headers for both scopes, loaded symbol counts per scope, configuration flags, retention, limits and remaining counts (three database queries) |
+| `/api/status` | GET | signed-in | Latest report headers, configuration flags, retention, limits and per-user remaining counts |
 
 Cron routes accept `?force=1` only after the bearer secret check passes. Every
 response is `Cache-Control: no-store`; failures are short `{ "error": "..." }`
@@ -392,19 +392,9 @@ candidate count reduces this.
    `data/ind_nifty500list.csv`.
 2. Run `npm run list:500`. It writes `lib/nifty500List.ts` and
    `supabase/nifty500_seed.sql`, and prints the count and any rejected symbols.
-3. In Supabase, run `supabase/nifty500.sql`, then `supabase/nifty500_fix.sql`,
-   then `supabase/nifty500_seed.sql`, then `supabase/nifty500_verify.sql`.
+3. In Supabase, run `supabase/nifty500.sql`, then `supabase/nifty500_seed.sql`,
+   then `supabase/nifty500_verify.sql`.
 4. Redeploy. Refresh the list about twice a year.
-
-**When the list is missing.** The generated `lib/nifty500List.ts` ships empty,
-and an empty list is refused on purpose:
-
-- A Nifty 500 run with no symbols saves `failed` with the note "The Nifty 500
-  list is empty. Run the seed.".
-- A run with fewer than 400 symbols saves `failed` with the count.
-- A run that scores no stocks is never saved as Complete or Partial.
-- Settings, App status shows both list counts and a seed warning below 400.
-- The History list reads `top_symbols` only, never the ranking JSON.
 
 **Owner settings.** In Settings, Owner controls, you can turn Nifty 500 reports
 on or off, set the candidate count (40 to 150) and the minimum last-session
