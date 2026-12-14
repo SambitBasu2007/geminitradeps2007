@@ -81,6 +81,12 @@ function fail(error: { message: string }): never {
   throw new Error(error.message);
 }
 
+/** The shape both column-fallback readers return. */
+interface Rows {
+  data: unknown[] | null;
+  error: { message: string } | null;
+}
+
 /** Newest reports first for one universe, up to `limit` rows. */
 export function getRecentReports(
   client: SupabaseClient,
@@ -111,12 +117,20 @@ export function getReportHeaders(
   limit = 200,
 ): Promise<ReportHeaderRow[]> {
   return cached(`reports:headers:${universe}:${limit}`, 5 * 60_000, async () => {
-    const { data, error } = await client
-      .from("reports")
-      .select("id,run_date,kind,universe,status,note,created_at,top_symbols")
-      .eq("universe", universe)
-      .order("run_date", { ascending: false })
-      .limit(limit);
+    const select = "id,run_date,kind,universe,status,note,created_at";
+    const read = async (columns: string): Promise<Rows> => {
+      const result = await client
+        .from("reports")
+        .select(columns)
+        .eq("universe", universe)
+        .order("run_date", { ascending: false })
+        .limit(limit);
+      return { data: result.data as unknown[] | null, error: result.error };
+    };
+
+    let { data, error } = await read(`${select},top_symbols`);
+    // A database without supabase/nifty500_fix.sql has no top_symbols column.
+    if (error && error.message.includes("top_symbols")) ({ data, error } = await read(select));
     if (error) fail(error);
 
     return ((data ?? []) as ReportHeaderRow[]).slice().sort((a, b) => {
@@ -198,12 +212,20 @@ export function getWatchlist(
   universe: Universe = DEFAULT_UNIVERSE,
 ): Promise<WatchlistRow[]> {
   return cached(`watchlist:${universe}`, 5 * 60_000, async () => {
-    const { data, error } = await client
-      .from("watchlist")
-      .select("symbol,position,universe")
-      .eq("universe", universe)
-      .order("position", { ascending: true })
-      .limit(UNIVERSES[universe].maxSymbols);
+    const read = async (columns: string): Promise<Rows> => {
+      const result = await client
+        .from("watchlist")
+        .select(columns)
+        .eq("universe", universe)
+        .order("position", { ascending: true })
+        .limit(UNIVERSES[universe].maxSymbols);
+      return { data: result.data as unknown[] | null, error: result.error };
+    };
+
+    let { data, error } = await read("symbol,position,universe");
+    // A database without the universe column in watchlist: fall back to the
+    // plain read so the list still loads.
+    if (error && error.message.includes("universe")) ({ data, error } = await read("symbol,position"));
     if (error) fail(error);
 
     return ((data ?? []) as WatchlistRow[]).map((row) => ({

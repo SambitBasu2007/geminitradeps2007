@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IndexQuote, Ranking, Universe } from "../../shared/types.js";
 import { reportToText } from "../../lib/reportText.js";
-import { UNIVERSES } from "../../lib/config.js";
+import { NIFTY50, UNIVERSES } from "../../lib/config.js";
 import { apiFetch, type AppSettings, type StatusResponse } from "../api.js";
 import { h, on, clear } from "../dom.js";
 import { dateLabel, level, pct, price, shortDate, shortSymbol, signClass, timeIst } from "../fmt.js";
@@ -262,6 +262,21 @@ function drawReport(
     );
   } else if (report.note) {
     panel.append(h("p", { class: "small muted" }, report.note));
+  }
+
+  // An old Nifty 500 report can hold the Nifty 50 names only. Say so plainly
+  // instead of showing a 50-stock list under a Nifty 500 label.
+  if (reportUniverse === "nifty500") {
+    const ranked = (report.ranking?.all ?? []).map((row) => row.symbol);
+    if (ranked.length > 0 && ranked.every((symbol) => NIFTY50.includes(symbol))) {
+      panel.append(
+        notice(
+          "warn",
+          "This Nifty 500 report used the Nifty 50 list, so it is not a Nifty 500 result. " +
+            "Run the Nifty 500 report again to see all 500 stocks.",
+        ),
+      );
+    }
   }
 
   const ranking = report.ranking ?? EMPTY_RANKING;

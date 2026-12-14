@@ -4,10 +4,16 @@ import { NSE_HOLIDAYS } from "../lib/holidaysData.js";
 import { chartResult, failed, stats } from "./helpers/charts.js";
 import { makeClient, makeState, type FakeState } from "./helpers/fakeSupabase.js";
 
-const h = vi.hoisted(() => ({ client: null as unknown }));
+const h = vi.hoisted(() => ({ client: null as unknown, emptyWatchlist: false }));
 vi.mock("../lib/db.js", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../lib/db.js")>();
-  return { ...actual, serviceClient: () => h.client };
+  return {
+    ...actual,
+    serviceClient: () => h.client,
+    // The built-in Nifty 500 list is real, so emptiness is forced here.
+    loadWatchlist: (...args: Parameters<typeof actual.loadWatchlist>) =>
+      h.emptyWatchlist ? Promise.resolve<string[]>([]) : actual.loadWatchlist(...args),
+  };
 });
 
 const y = vi.hoisted(() => ({ fetchMany: vi.fn(), fetchSparkMany: vi.fn() }));
@@ -52,6 +58,7 @@ function seedRanking(): Ranking {
 }
 
 beforeEach(() => {
+  h.emptyWatchlist = false;
   clearAppSettingsCache();
   clearUniverseSettingsCache();
   state = makeState({ watchlist: ["AAA.NS", "BBB.NS"] });
@@ -158,6 +165,7 @@ describe("runReport", () => {
 
   it("fails a Nifty 500 run with an empty list and never saves Complete", async () => {
     state.watchlist = [];
+    h.emptyWatchlist = true;
 
     const result = await runReport("morning", { now: MORNING_NOW, universe: "nifty500" });
 

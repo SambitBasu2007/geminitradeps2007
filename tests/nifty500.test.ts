@@ -44,6 +44,16 @@ describe("universe config", () => {
       );
       expect(capped).toHaveLength(600);
     });
+
+    it("ignores a Nifty 50 copy stored in the Nifty 500 rows", async () => {
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      const copy = await loadWatchlist(
+        makeClient(makeState({ watchlist: [...NIFTY50] })),
+        "nifty500",
+      );
+      expect(copy).toEqual(NIFTY500);
+      expect(copy).not.toEqual(NIFTY50);
+    });
   });
 
   it("clamps the candidate count to 40-150", () => {
@@ -246,16 +256,13 @@ describe("scope routing", () => {
 });
 
 describe("Nifty 500 list guard", () => {
-  it("is either the empty placeholder or a real list, never a copy of Nifty 50", () => {
-    // The list comes from NSE's CSV through `npm run list:500`. An empty list is
-    // allowed only because the report refuses to run and the Settings screen
-    // shows the seed warning; a real list must be complete and unique.
-    expect(NIFTY500.length === 0 || NIFTY500.length >= 400).toBe(true);
-    if (NIFTY500.length > 0) {
-      expect(new Set(NIFTY500).size).toBe(NIFTY500.length);
-      expect(NIFTY500).not.toEqual(NIFTY50);
-      expect(NIFTY500.every((symbol) => symbol.endsWith(".NS"))).toBe(true);
-    }
+  it("holds NSE's full list, unique, in the right shape, never a copy of Nifty 50", () => {
+    // The list comes from NSE's CSV through `npm run list:500`.
+    expect(NIFTY500.length).toBeGreaterThanOrEqual(400);
+    expect(NIFTY500.length).toBeLessThanOrEqual(600);
+    expect(new Set(NIFTY500).size).toBe(NIFTY500.length);
+    expect(NIFTY500).not.toEqual(NIFTY50);
+    expect(NIFTY500.every((symbol) => symbol.endsWith(".NS"))).toBe(true);
   });
 });
 
