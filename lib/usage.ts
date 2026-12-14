@@ -38,6 +38,29 @@ export async function countToday(
   return count ?? 0;
 }
 
+/** Today's usage counts of every kind, in one query. */
+export async function countsToday(
+  client: SupabaseClient,
+  userId: string,
+  nowMs: number = Date.now(),
+): Promise<Record<UsageKind, number>> {
+  const counts: Record<UsageKind, number> = { check: 0, explain: 0, rescan: 0 };
+  const since = new Date(istDayStartMs(nowMs)).toISOString();
+  const { data, error } = await client
+    .from("usage_log")
+    .select("kind")
+    .eq("user_id", userId)
+    .gte("created_at", since);
+
+  if (error) throw new Error(error.message);
+  for (const row of (data ?? []) as Array<{ kind?: unknown }>) {
+    if (row.kind === "check" || row.kind === "explain" || row.kind === "rescan") {
+      counts[row.kind]++;
+    }
+  }
+  return counts;
+}
+
 /** Record one use of a quota. */
 export async function logUsage(
   client: SupabaseClient,

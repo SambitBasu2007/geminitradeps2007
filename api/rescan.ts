@@ -70,6 +70,9 @@ async function buildNifty500Ranking(): Promise<Ranking> {
     loadWatchlist(client, "nifty500"),
     loadUniverseSettings(client),
   ]);
+  if (watchlist.length === 0) {
+    throw new Error("The Nifty 500 list is empty. Run the seed.");
+  }
   const scan = await scanUniverse({
     universe: "nifty500",
     symbols: watchlist,

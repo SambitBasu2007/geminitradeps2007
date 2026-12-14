@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { IndexQuote, Ranking, Review, StockStats, Universe } from "../shared/types.js";
 import { loadAppSettings, loadUniverseSettings } from "./appSettings.js";
-import { DEFAULT_UNIVERSE, INDICES } from "./config.js";
+import { DEFAULT_UNIVERSE, INDICES, UNIVERSES } from "./config.js";
 import { loadWatchlist, serviceClient } from "./db.js";
 import { generateText } from "./gemini.js";
 import { isTradingDay } from "./holidays.js";
@@ -21,8 +21,13 @@ export type ReportStatus = "ok" | "partial" | "skipped" | "failed";
 interface RunSummary {
   kind: ReportKind;
   runDate: string;
+  universe: Universe;
   status: ReportStatus;
+  /** Symbols loaded from the watchlist for this run. */
+  symbols: number;
   scanned: number;
+  /** Symbols checked in full; null for the single-stage Nifty 50 scan. */
+  candidates: number | null;
   unavailable: number;
   aiOk: boolean;
 }
@@ -48,7 +53,19 @@ async function saveReport(
   const { error } = await client
     .from("reports")
     .upsert(row, { onConflict: "run_date,kind,universe" });
-  if (error) throw new Error(error.message);
+  if (!error) return;
+
+  // A database without supabase/nifty500_fix.sql has no top_symbols column.
+  // Save the report anyway rather than losing the whole run.
+  if (error.message.includes("top_symbols")) {
+    const { top_symbols: _dropped, ...rest } = row;
+    const retry = await client
+      .from("reports")
+      .upsert(rest, { onConflict: "run_date,kind,universe" });
+    if (!retry.error) return;
+    throw new Error(retry.error.message);
+  }
+  throw new Error(error.message);
 }
 
 /**
@@ -69,7 +86,9 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   }
 
   if (!isTradingDay(runDate)) {
-    const note = isWeekend(runDate) ? "weekend" : "NSE holiday";
+    // A weekend run writes nothing: a hand-triggered weekend row would
+    // otherwise take a Today tab. A holiday still records its reason.
+    if (isWeekend(runDate)) return { skipped: "weekend" };
     await saveReport(
       client,
       {
@@ -77,7 +96,8 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
         kind,
         universe,
         status: "skipped",
-        note,
+        note: "NSE holiday",
+        top_symbols: null,
         market: null,
         ranking: null,
         review: null,
@@ -85,7 +105,17 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
         ai_error: null,
       },
     );
-    return { kind, runDate, status: "skipped", scanned: 0, unavailable: 0, aiOk: false };
+    return {
+      kind,
+      runDate,
+      universe,
+      status: "skipped",
+      symbols: 0,
+      scanned: 0,
+      candidates: null,
+      unavailable: 0,
+      aiOk: false,
+    };
   }
 
   if (!opts.force) {
@@ -103,6 +133,45 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   }
 
   const watchlist = await loadWatchlist(client, universe);
+  const label = UNIVERSES[universe].label;
+
+  // Guards for a bad list. An empty or placeholder list must never produce a
+  // "Complete" report full of nothing.
+  const saveUnusable = async (note: string): Promise<RunReportResult> => {
+    await saveReport(client, {
+      run_date: runDate,
+      kind,
+      universe,
+      status: "failed",
+      note,
+      top_symbols: null,
+      market: null,
+      ranking: null,
+      review: null,
+      ai_text: null,
+      ai_error: "The scan did not start: the stock list is not usable.",
+    });
+    return {
+      kind,
+      runDate,
+      universe,
+      status: "failed",
+      symbols: watchlist.length,
+      scanned: 0,
+      candidates: null,
+      unavailable: 0,
+      aiOk: false,
+    };
+  };
+
+  if (watchlist.length === 0) {
+    return saveUnusable(`The ${label} list is empty. Run the seed.`);
+  }
+  if (universe === "nifty500" && watchlist.length < 400) {
+    return saveUnusable(
+      `The Nifty 500 list has ${watchlist.length} symbols (expected about 500). Run the seed.`,
+    );
+  }
 
   let market: IndexQuote[] = [];
   let ranking: Ranking;
@@ -202,11 +271,19 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
     }
   }
 
+  // The requested universe must be the one that was scanned and saved.
+  if (ranking.universe !== undefined && ranking.universe !== universe) {
+    throw new Error(
+      `Universe mismatch: requested ${universe}, scanned ${ranking.universe}. Nothing was saved.`,
+    );
+  }
+
   const hasStockData =
     universe === "nifty500"
       ? Object.values(stage1).some((stats) => stats !== null)
       : ranking.all.length > 0;
-  const noData = market.length === 0 && !hasStockData;
+  // A run that scored nothing is never Complete or Partial.
+  const noData = ranking.scanned === 0 || (market.length === 0 && !hasStockData);
   const unavailable = ranking.unavailable.length;
   const unavailableShare = universeSize > 0 ? unavailable / universeSize : 0;
   const partial =
@@ -227,7 +304,8 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
     notes.push(`${ranking.illiquid} below the liquidity filter`);
   }
   if (unavailable > 0) notes.push(`${unavailable} of ${universeSize} symbols unavailable`);
-  if (noData) notes.push("no market data");
+  if (ranking.scanned === 0) notes.push("no stocks could be scored");
+  else if (noData) notes.push("no market data");
   const note = notes.length > 0 ? notes.join("; ") : null;
 
   let aiText: string | null = null;
@@ -253,6 +331,7 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
       universe,
       status,
       note,
+      top_symbols: ranking.all.slice(0, 3).map((row) => row.symbol),
       market: market.length > 0 ? market : null,
       ranking,
       review,
@@ -287,8 +366,11 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
   return {
     kind,
     runDate,
+    universe,
     status,
+    symbols: universeSize,
     scanned: ranking.scanned,
+    candidates: ranking.candidates ?? null,
     unavailable,
     aiOk: aiText !== null,
   };
