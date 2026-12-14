@@ -300,27 +300,19 @@ export function renderWatchlist(
     );
 
     if (universe === "nifty500") {
-      const listSection = h(
-        "section",
-        null,
-        h("h2", null, "List"),
-        notice(
-          "",
-          "The Nifty 500 list comes from NSE's official file and is changed by the owner. It cannot be edited here.",
-        ),
-        h("p", { class: "small muted" }, `${symbols.length} symbols in the Nifty 500 list.`),
-      );
-      // A short list is the earlier Nifty 50 copy, not a Nifty 500 list.
-      if (symbols.length < 400) {
-        listSection.append(
+      body.append(
+        rankingSection,
+        h(
+          "section",
+          null,
+          h("h2", null, "List"),
           notice(
-            "warn",
-            `This list has only ${symbols.length} symbols, so it is not the Nifty 500 list. ` +
-              "Load NSE's list with npm run list:500, then run supabase/nifty500_seed.sql.",
+            "",
+            "The Nifty 500 list comes from NSE's official file and is changed by the owner. It cannot be edited here.",
           ),
-        );
-      }
-      body.append(rankingSection, listSection);
+          h("p", { class: "small muted" }, `${symbols.length} symbols in the Nifty 500 list.`),
+        ),
+      );
       return;
     }
 

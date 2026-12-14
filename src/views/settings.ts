@@ -22,7 +22,6 @@ import {
   type Theme,
 } from "../display.js";
 import { invalidateCache } from "../cache.js";
-import { SCAN_TIMES } from "../../lib/config.js";
 import { clear, h, on } from "../dom.js";
 import { dateLabel } from "../fmt.js";
 import { errorBox, facts, loading, notice, pageHeading, statusText } from "../ui.js";
@@ -382,37 +381,13 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             ? `${dateLabel(status.evening500.run_date)} · ${statusText(status.evening500.status)}`
             : "Never",
         ],
-        ["Nifty 50 list", `${status.listCounts.nifty50} symbols`],
-        ["Nifty 500 list", `${status.listCounts.nifty500} symbols`],
         ["Gemini", status.geminiConfigured ? "Configured" : "Not configured"],
         ["Retention", `${status.retentionDays} days`],
         ["Checks per day", String(status.limits.check)],
         ["Explains per day", String(status.limits.explain)],
         ["Rescans per day", String(status.limits.rescan)],
-        [
-          "Morning scan (weekdays)",
-          `about ${SCAN_TIMES.morning} IST (Nifty 50) and ${SCAN_TIMES.morning500} IST (Nifty 500)`,
-        ],
-        [
-          "Evening scan (weekdays)",
-          `about ${SCAN_TIMES.evening} IST (Nifty 50) and ${SCAN_TIMES.evening500} IST (Nifty 500)`,
-        ],
       ]),
-      h(
-        "p",
-        { class: "small muted" },
-        "Scan times come from vercel.json in the project. Edit that file, not the Vercel dashboard: " +
-          "a new deploy overwrites the dashboard schedule.",
-      ),
     );
-    if (status.listCounts.nifty500 < 400) {
-      statusSection.append(
-        notice(
-          "warn",
-          `The Nifty 500 list has ${status.listCounts.nifty500} symbols. Run the seed (see the README).`,
-        ),
-      );
-    }
     if (!status.holidaysConfigured) {
       statusSection.append(
         notice("warn", "The holiday list is empty or out of date. Reports will run on market holidays."),
