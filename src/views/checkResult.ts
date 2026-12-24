@@ -1,4 +1,5 @@
 import type { TradeCheckResult } from "../../shared/types.js";
+import { istDate } from "../../lib/time.js";
 import { h } from "../dom.js";
 import { dateLabel, price, prob, rupee, shortSymbol, timeIst } from "../fmt.js";
 import { facts, label, notice } from "../ui.js";
@@ -129,7 +130,11 @@ export function checkResultSection(result: TradeCheckResult): HTMLElement {
     !result.sizing ||
     !result.risk
   ) {
-    wrap.append(h("p", { class: "muted" }, "Check again after the next 5-minute bar."));
+    if (result.status === "waiting") {
+      wrap.append(h("p", { class: "muted" }, "Check again after the next 5-minute bar."));
+    } else if (result.status === "before_open") {
+      wrap.append(h("p", { class: "muted" }, "Check again from about 09:45 IST."));
+    }
     return wrap;
   }
 
@@ -162,5 +167,7 @@ export function aiTextBox(text: string): HTMLElement {
 
 /** A saved check's header line, e.g. 10 Dec 2026, 10:12 IST. */
 export function savedCheckWhen(createdAt: string): string {
-  return `${dateLabel(createdAt.slice(0, 10))}, ${timeIst(createdAt)}`;
+  const ms = Date.parse(createdAt);
+  const date = Number.isFinite(ms) ? istDate(ms) : createdAt.slice(0, 10);
+  return `${dateLabel(date)}, ${timeIst(createdAt)}`;
 }

@@ -105,6 +105,13 @@ function checkRow(check: CheckRow, universe: Universe): HTMLElement {
 
 function checksPanel(checks: CheckRow[], universe: Universe): HTMLElement {
   const panel = h("div", { class: "tile light" });
+  if (checks.length === 0) {
+    panel.append(
+      h("p", { class: "muted" }, "No saved checks yet. ", h("a", { href: "#/check" }, "Run a check"), "."),
+    );
+    return panel;
+  }
+
   const csvButton = h("button", { class: "btn secondary", type: "button" }, "Download CSV");
   const csvError = h("p", { class: "error", role: "alert" });
   on(csvButton, "click", () => {
@@ -117,10 +124,6 @@ function checksPanel(checks: CheckRow[], universe: Universe): HTMLElement {
   });
   panel.append(h("div", { class: "actions" }, csvButton), csvError);
 
-  if (checks.length === 0) {
-    panel.append(h("p", { class: "muted" }, "No saved checks yet."));
-    return panel;
-  }
   for (const check of checks) panel.append(checkRow(check, universe));
   return panel;
 }
@@ -133,11 +136,10 @@ export function renderHistory(
   universe: Universe = "nifty50",
 ): void {
   clear(main);
-  const lede = h("p", { class: "lede" }, "Reports and checks from the last 14 days. Older data is deleted automatically.");
   main.append(
     pageHeadingWithScope(
       "History",
-      "Reports and checks from the last 14 days. Older data is deleted automatically.",
+      "Saved reports and checks. Older data is deleted automatically.",
       scopeTabs(universe, (next) => {
         window.location.hash = scopedHash("history", next);
       }),
@@ -165,7 +167,8 @@ export function renderHistory(
   };
 
   const draw = (reports: ReportRow[], checks: CheckRow[], retentionDays: number): void => {
-    lede.textContent = `Reports and checks from the last ${retentionDays} days. Older data is deleted automatically.`;
+    const lede = main.querySelector(".lede");
+    if (lede) lede.textContent = `Reports and checks from the last ${retentionDays} days. Older data is deleted automatically.`;
     clear(body);
 
     let active: "reports" | "checks" = "reports";
@@ -174,23 +177,22 @@ export function renderHistory(
     const paint = (): void => {
       clear(panel);
       panel.append(active === "reports" ? reportsPanel(reports) : checksPanel(checks, universe));
-      clear(body);
-      body.append(
-        tabs(
-          [
-            { id: "reports", label: "Reports" },
-            { id: "checks", label: "My checks" },
-          ],
-          active,
-          (id) => {
-            active = id === "checks" ? "checks" : "reports";
-            paint();
-          },
-        ),
-        panel,
-      );
     };
 
+    body.append(
+      tabs(
+        [
+          { id: "reports", label: "Reports" },
+          { id: "checks", label: "My checks" },
+        ],
+        active,
+        (id) => {
+          active = id === "checks" ? "checks" : "reports";
+          paint();
+        },
+      ),
+      panel,
+    );
     paint();
   };
 
@@ -224,6 +226,9 @@ export function renderCheckDetail(
     try {
       const check = await getCheck(client, checkId);
       if (!check) throw new Error("That saved check was not found.");
+      clear(body);
+      const lede = main.querySelector(".lede");
+      if (lede) lede.textContent = `Saved ${savedCheckWhen(check.created_at)}.`;
       body.append(checkResultSection(check.result));
       if (check.ai_text) body.append(aiTextBox(check.ai_text));
     } catch (error) {

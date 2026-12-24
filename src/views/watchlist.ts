@@ -6,7 +6,7 @@ import { apiFetch, type RescanResponse, type StatusResponse } from "../api.js";
 import { invalidateCache } from "../cache.js";
 import { downloadCsv, rankingCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
-import { shortDate, timeIst } from "../fmt.js";
+import { shortDate, shortSymbol, timeIst } from "../fmt.js";
 import { togglePin } from "../pins.js";
 import { scopedHash } from "../router.js";
 import {
@@ -40,6 +40,11 @@ const EMPTY_RANKING: Ranking = {
 const SYMBOL_RE = /^[A-Z0-9.^&-]{1,20}$/;
 const MAX_SYMBOLS = 60;
 
+/** Numeric keys start with the largest value first; rank and symbol ascend. */
+function startsDescending(key: SortKey): boolean {
+  return key !== "rank" && key !== "symbol";
+}
+
 function compareNumeric(a: number | undefined, b: number | undefined): number {
   return (a ?? Number.NEGATIVE_INFINITY) - (b ?? Number.NEGATIVE_INFINITY);
 }
@@ -68,7 +73,7 @@ function sortRows(rows: RankedStock[], key: SortKey, reverse: boolean): RankedSt
     default:
       sorted.sort((a, b) => a.rank - b.rank);
   }
-  return reverse ? sorted.reverse() : sorted;
+  return reverse !== startsDescending(key) ? sorted.reverse() : sorted;
 }
 
 /** The ranked watchlist plus the manage-list form. */
@@ -133,10 +138,10 @@ export function renderWatchlist(
     const sourceLine = h("p", { class: "small muted" });
     const rowsBox = h("div", { class: "tile light" });
     const actionError = h("div");
-    const pinMessage = h("p", { class: "small", role: "status" });
+    let savingPins = false;
 
     const rescanButton = h("button", { class: "btn secondary", type: "button" });
-    const reverseButton = h("button", { class: "btn secondary", type: "button" }, "Reverse");
+    const reverseButton = h("button", { class: "btn secondary", type: "button", "aria-pressed": "false" }, "Reverse");
     const csvButton = h("button", { class: "btn secondary", type: "button" }, "Download CSV");
     const sort = h("select", { id: "sort", name: "sort", class: "sort" });
     for (const [value, label] of [
@@ -168,15 +173,24 @@ export function renderWatchlist(
       rescanButton.disabled = busy || rescanLeft < rescanCost;
     };
 
-    const changePin = (symbol: string, button: HTMLButtonElement): void => {
+    const paintPin = (symbol: string, button: HTMLButtonElement): void => {
+      const text = pinned.includes(symbol) ? "Unpin" : "Pin";
+      button.textContent = text;
+      button.setAttribute("aria-label", `${text} ${shortSymbol(symbol)}`);
+    };
+
+    const changePin = (symbol: string, button: HTMLButtonElement, message: HTMLElement): void => {
+      // Pins are saved as one list, so overlapping saves would drop a change.
+      if (savingPins) return;
+      message.textContent = "";
       const change = togglePin(pinned, symbol);
       if (change.error) {
-        pinMessage.textContent = change.error;
+        message.textContent = change.error;
         return;
       }
 
-      button.disabled = true;
-      pinMessage.textContent = "";
+      savingPins = true;
+      button.textContent = "Saving…";
       void Promise.resolve(
         client.from("settings").upsert(
           { user_id: userId, pinned: change.pinned },
@@ -185,44 +199,42 @@ export function renderWatchlist(
       )
         .then(({ error }) => {
           if (error) {
-            pinMessage.textContent = error.message;
-            button.disabled = false;
+            message.textContent = error.message;
             return;
           }
           pinned = change.pinned;
           invalidateCache(`settings:${userId}`);
-          pinMessage.textContent = "Pins saved.";
-          paintRows();
         })
         .catch(() => {
-          pinMessage.textContent = "Could not save the pins.";
-          button.disabled = false;
+          message.textContent = "Could not save the pins.";
+        })
+        .finally(() => {
+          savingPins = false;
+          paintPin(symbol, button);
         });
     };
 
     const paintRows = (): void => {
       clear(rowsBox);
+      csvButton.disabled = ranking.all.length === 0;
       const rows = sortRows(ranking.all, sortKey, reverse);
       if (rows.length === 0) {
         rowsBox.append(h("p", { class: "muted" }, "No ranked stocks yet."));
         return;
       }
       const visible = minShow > 0 ? rows.slice(0, minShow) : rows;
-      rows.forEach((row, index) => {
-        if (index >= visible.length) return;
-        const pin = h(
-          "button",
-          { class: "btn secondary", type: "button" },
-          pinned.includes(row.symbol) ? "Unpin" : "Pin",
-        );
-        on(pin, "click", () => changePin(row.symbol, pin));
-        rowsBox.append(
-          stockRow(row, index + 1, {
-            action: pin,
-            minScore: status.appSettings.minScoreHighlight,
-          }),
-        );
-      });
+      for (const row of visible) {
+        const pin = h("button", { class: "btn secondary", type: "button" });
+        const message = h("p", { class: "error", role: "alert" });
+        paintPin(row.symbol, pin);
+        on(pin, "click", () => changePin(row.symbol, pin, message));
+        const item = stockRow(row, row.rank, {
+          action: pin,
+          minScore: status.appSettings.minScoreHighlight,
+        });
+        item.append(message);
+        rowsBox.append(item);
+      }
       if (minShow > 0 && rows.length > minShow) {
         const more = h("button", { class: "btn secondary", type: "button" }, "Show 50 more");
         on(more, "click", () => {
@@ -261,6 +273,7 @@ export function renderWatchlist(
     on(rescanButton, "click", () => void runRescan());
     on(reverseButton, "click", () => {
       reverse = !reverse;
+      reverseButton.setAttribute("aria-pressed", String(reverse));
       paintRows();
     });
     on(csvButton, "click", () => {
@@ -268,7 +281,9 @@ export function renderWatchlist(
       try {
         const rows = sortRows(ranking.all, sortKey, reverse);
         const kind = liveAt ? "live" : sourceReport?.kind ?? "ranking";
-        const date = sourceReport?.run_date ?? istDate(Date.now());
+        const date = liveAt
+          ? istDate(Date.parse(liveAt))
+          : sourceReport?.run_date ?? istDate(Date.now());
         downloadCsv(`ranking-${date}-${kind}.csv`, rankingCsv(rows));
       } catch {
         actionError.append(h("p", { class: "error" }, "Could not build the CSV file."));
@@ -277,6 +292,8 @@ export function renderWatchlist(
     on(sort, "change", () => {
       const value = sort.value as SortKey;
       sortKey = value;
+      reverse = false;
+      reverseButton.setAttribute("aria-pressed", "false");
       paintRows();
     });
 
@@ -296,7 +313,6 @@ export function renderWatchlist(
       ),
       actionError,
       rowsBox,
-      pinMessage,
     );
 
     if (universe === "nifty500") {
@@ -326,6 +342,7 @@ export function renderWatchlist(
     });
     const addButton = h("button", { class: "btn", type: "submit" }, "Add");
     const addError = h("p", { class: "error", role: "alert" });
+    const addStatus = h("p", { class: "small", role: "status" });
     const addForm = h(
       "form",
       { novalidate: true },
@@ -334,9 +351,9 @@ export function renderWatchlist(
         { class: "field" },
         h("label", { for: "add-symbol" }, "Add a symbol"),
         addInput,
-        h("p", { class: "small muted" }, "NSE stocks end in .NS, for example TCS.NS"),
+        h("p", { class: "small muted" }, "For example TCS. The NSE ending .NS is added for you."),
       ),
-      h("div", { class: "actions" }, addButton),
+      h("div", { class: "actions" }, addButton, addStatus),
       addError,
     );
     const manageRows = h("div", { class: "tile light" });
@@ -348,7 +365,7 @@ export function renderWatchlist(
         return;
       }
       for (const row of symbols) {
-        const remove = h("button", { class: "btn secondary", type: "button" }, "Remove");
+        const remove = h("button", { class: "btn secondary", type: "button", "aria-label": `Remove ${row.symbol}` }, "Remove");
         let confirming = false;
         const rowError = h("p", { class: "error", role: "alert" });
 
@@ -356,6 +373,7 @@ export function renderWatchlist(
           if (!confirming) {
             confirming = true;
             remove.textContent = "Confirm remove";
+            remove.setAttribute("aria-label", `Confirm remove ${row.symbol}`);
             return;
           }
 
@@ -376,6 +394,7 @@ export function renderWatchlist(
                 return;
               }
               symbols = symbols.filter((item) => item.symbol !== row.symbol);
+              addStatus.textContent = `${row.symbol} removed.`;
               invalidateCache("watchlist:nifty50");
               paintManage();
             })
@@ -384,6 +403,14 @@ export function renderWatchlist(
               remove.disabled = false;
               remove.textContent = "Confirm remove";
             });
+        });
+
+        // Moving away cancels, so a later stray click cannot delete the row.
+        on(remove, "blur", () => {
+          if (!confirming || remove.disabled) return;
+          confirming = false;
+          remove.textContent = "Remove";
+          remove.setAttribute("aria-label", `Remove ${row.symbol}`);
         });
 
         manageRows.append(
@@ -397,14 +424,18 @@ export function renderWatchlist(
       }
     };
 
-    addInput.addEventListener("keydown", (event) => {
-      if ((event as KeyboardEvent).key === "Enter") event.preventDefault();
-    });
-
     on(addForm, "submit", (event) => {
       event.preventDefault();
       addError.textContent = "";
-      const value = addInput.value.trim().toUpperCase();
+      addStatus.textContent = "";
+      const typed = addInput.value.trim().toUpperCase();
+      if (!typed) {
+        addError.textContent = "Enter a symbol.";
+        addInput.focus();
+        return;
+      }
+      // Same rule as the Check page: a plain ticker is an NSE stock.
+      const value = /[.^]/.test(typed) ? typed : `${typed}.NS`;
 
       if (!SYMBOL_RE.test(value)) {
         addError.textContent = "Use up to 20 letters, digits, dots, ^, & or -.";
@@ -434,6 +465,7 @@ export function renderWatchlist(
           symbols = [...symbols, { symbol: value, position }].sort((a, b) => a.position - b.position);
           invalidateCache("watchlist:nifty50");
           addInput.value = "";
+          addStatus.textContent = `${value} added.`;
           paintManage();
         })
         .catch(() => {

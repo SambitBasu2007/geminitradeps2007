@@ -141,9 +141,13 @@ export function stockRow(
     h("strong", null, shortSymbol(row.symbol)),
     h("span", { class: "num" }, price(row.symbol, row.stats.close)),
     signed(row.stats.chgPct),
-    h("span", { class: "score num" }, `Score ${row.score}`),
+    h(
+      "span",
+      { class: "row-end" },
+      h("span", { class: "score num" }, `Score ${row.score}`),
+      view.action,
+    ),
   );
-  if (view.action) main.append(view.action);
 
   const rowEl = h("div", { class: "row" }, main, h("p", { class: "why" }, row.why.join(" · ")));
   if (view.minScore !== undefined && row.score < view.minScore) {
@@ -162,20 +166,33 @@ export function tabs(items: TabItem[], activeId: string, onSelect: (id: string) 
   const list = h("div", { class: "tabs", role: "tablist" });
   const buttons: HTMLButtonElement[] = [];
 
+  const mark = (id: string): void => {
+    buttons.forEach((button, index) => {
+      const selected = items[index]?.id === id;
+      button.setAttribute("aria-selected", String(selected));
+      button.tabIndex = selected ? 0 : -1;
+    });
+  };
+
   for (const item of items) {
     const button = h(
       "button",
       {
         type: "button",
         role: "tab",
-        "aria-selected": item.id === activeId ? "true" : "false",
       },
       item.label,
     );
-    on(button, "click", () => onSelect(item.id));
+    on(button, "click", () => {
+      if (button.getAttribute("aria-selected") === "true") return;
+      mark(item.id);
+      onSelect(item.id);
+    });
     buttons.push(button);
     list.append(button);
   }
+
+  mark(activeId);
 
   buttons.forEach((button, index) => {
     on(button, "keydown", (event) => {
@@ -211,12 +228,12 @@ export function statusLabel(report: { status: string }): HTMLElement {
 
 /** Plain loading text, never a spinner. */
 export function loading(): HTMLElement {
-  return h("p", { class: "muted" }, "Loading…");
+  return h("p", { class: "muted", role: "status" }, "Loading…");
 }
 
 /** Inline failure with one retry action. */
 export function errorBox(message: string, onRetry: () => void): HTMLElement {
-  const box = h("div", { class: "notice bad" }, h("p", null, message));
+  const box = h("div", { class: "notice bad", role: "alert" }, h("p", null, message));
   const retry = h("button", { class: "btn secondary", type: "button" }, "Try again");
   on(retry, "click", () => onRetry());
   box.append(retry);

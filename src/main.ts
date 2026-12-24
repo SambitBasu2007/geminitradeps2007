@@ -1,9 +1,10 @@
 import "./style.css";
-import type { SupabaseClient } from "@supabase/supabase-js";
+import type { Session, SupabaseClient } from "@supabase/supabase-js";
 import { applyDisplay, loadDisplay } from "./display.js";
+import { invalidateCache } from "./cache.js";
 import { h } from "./dom.js";
+import { loading } from "./ui.js";
 import { startRouter, routeTitle, type Route } from "./router.js";
-import { UNIVERSES } from "../lib/config.js";
 import type { Universe } from "../shared/types.js";
 import { supabase } from "./supabase.js";
 import { renderCheck } from "./views/check.js";
@@ -76,7 +77,8 @@ function mount(client: SupabaseClient): void {
       nav,
     ),
   );
-  const main = h("main", null);
+  nav.hidden = true;
+  const main = h("main", null, loading());
   const footer = h("footer", null, h("p", null, FOOTER_TEXT));
 
   app.replaceChildren(bar, main, footer);
@@ -99,8 +101,9 @@ function mount(client: SupabaseClient): void {
   const draw = (): void => {
     if (!ready) return;
     for (const [page, link] of Object.entries(links)) {
-      if (signedIn && user && page === route.page) link.setAttribute("aria-current", "page");
-      else link.removeAttribute("aria-current");
+      if (signedIn && user && page === route.page) {
+        link.setAttribute("aria-current", "page");
+      } else link.removeAttribute("aria-current");
       if (SCOPED.has(page)) {
         link.setAttribute(
           "href",
@@ -111,20 +114,31 @@ function mount(client: SupabaseClient): void {
     const scope = usesUniverse(route) && route.universe === "nifty500" ? " · Nifty 500" : "";
     document.title = `${routeTitle(route)}${scope} · NSE Day-Trader Desk`;
 
+    nav.hidden = !signedIn || !user;
     if (!signedIn || !user) {
+      document.title = "Sign in · NSE Day-Trader Desk";
       renderLogin(main, client);
     } else {
       renderRoute(main, client, route, user);
     }
 
+    // Keep the current page's link in view when the nav scrolls on a phone.
+    const current = links[route.page];
+    if (current && nav.scrollWidth > nav.clientWidth) {
+      nav.scrollLeft = current.offsetLeft - nav.offsetLeft - (nav.clientWidth - current.offsetWidth) / 2;
+    }
+
+    window.scrollTo(0, 0);
     const heading = main.querySelector("h1");
-    if (heading instanceof HTMLElement) heading.focus();
+    if (heading instanceof HTMLElement) heading.focus({ preventScroll: true });
   };
 
   startRouter((next) => {
     if (usesUniverse(next) && !window.location.hash.includes("u=") && remembered === "nifty500") {
-      window.location.hash = `#/${next.page}?u=nifty500`;
-      return;
+      // Replace the entry: pushing a new one would trap the Back button here.
+      next = { ...next, universe: "nifty500" };
+      const path = window.location.hash.replace(/^#/, "").split("?")[0] || "/today";
+      window.history.replaceState(window.history.state, "", `#${path}?u=nifty500`);
     }
     route = next;
     if (usesUniverse(next)) {
@@ -138,20 +152,24 @@ function mount(client: SupabaseClient): void {
     draw();
   });
 
-  client.auth.onAuthStateChange((_event, session) => {
+  const applySession = (session: Session | null): void => {
+    const nextId = session?.user.id ?? null;
+    // Supabase repeats auth events on token refresh and tab focus. Redrawing
+    // then would discard check results and half-filled forms.
+    const changed = !ready || nextId !== (user?.id ?? null);
+    if (user && nextId !== user.id) invalidateCache("");
     signedIn = Boolean(session);
     user = session ? { id: session.user.id, email: session.user.email ?? null } : null;
-    draw();
-  });
-
-  void client.auth.getSession().then(({ data }) => {
-    signedIn = Boolean(data.session);
-    user = data.session
-      ? { id: data.session.user.id, email: data.session.user.email ?? null }
-      : null;
     ready = true;
-    draw();
-  });
+    if (changed) draw();
+  };
+
+  client.auth.onAuthStateChange((_event, session) => applySession(session));
+
+  void client.auth
+    .getSession()
+    .then(({ data }) => applySession(data.session))
+    .catch(() => applySession(null));
 }
 
 function renderRoute(

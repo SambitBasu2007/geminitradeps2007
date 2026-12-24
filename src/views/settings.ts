@@ -65,6 +65,27 @@ function numberField(
   return { field, input, error };
 }
 
+type NumberField = ReturnType<typeof numberField>;
+
+/** The typed number; an empty box is NaN, never zero. */
+function numberValue(input: HTMLInputElement): number {
+  return input.value.trim() === "" ? Number.NaN : Number(input.value);
+}
+
+/** Mark the fields that carry an error and move focus to the first one. */
+function showInvalid(fields: NumberField[]): void {
+  let first: HTMLInputElement | null = null;
+  for (const { input, error } of fields) {
+    if (error.textContent) {
+      input.setAttribute("aria-invalid", "true");
+      first ??= input;
+    } else {
+      input.removeAttribute("aria-invalid");
+    }
+  }
+  first?.focus();
+}
+
 /** Account amounts, app status and sign out. */
 export function renderSettings(main: HTMLElement, client: SupabaseClient, user: AccountUser): void {
   clear(main);
@@ -131,7 +152,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       h(
         "p",
         { class: "small muted" },
-        "Max loss per day is shown for reference and is not enforced yet.",
+        "Max loss per day blocks new paper trades once it is reached. It does not affect checks.",
       ),
       h("div", { class: "actions" }, saveButton, saved),
     );
@@ -149,10 +170,10 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         | "max_daily_loss"
         | "max_order";
       const values: Record<AmountKey, number> = {
-        budget: Number(budget.input.value),
-        max_loss_per_trade: Number(maxLoss.input.value),
-        max_daily_loss: Number(daily.input.value),
-        max_order: Number(maxOrder.input.value),
+        budget: numberValue(budget.input),
+        max_loss_per_trade: numberValue(maxLoss.input),
+        max_daily_loss: numberValue(daily.input),
+        max_order: numberValue(maxOrder.input),
       };
 
       const checks: Array<[AmountKey, string]> = [
@@ -186,6 +207,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         maxOrder.error.textContent = "Max order value must not exceed the budget.";
         valid = false;
       }
+      showInvalid([budget, maxLoss, daily, maxOrder]);
       if (!valid) return;
 
       saveButton.disabled = true;
@@ -195,15 +217,14 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       )
         .then(({ error }) => {
           if (error) {
-            saved.textContent = "";
-            budget.error.textContent = error.message;
+            saved.textContent = `Could not save: ${error.message}`;
             return;
           }
           invalidateCache(`settings:${user.id}`);
           saved.textContent = "Saved.";
         })
         .catch(() => {
-          budget.error.textContent = "Could not save your settings.";
+          saved.textContent = "Could not save your settings.";
         })
         .finally(() => {
           saveButton.disabled = false;
@@ -292,7 +313,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       h(
         "p",
         { class: "small muted" },
-        "The Check form starts with these. Existing checks are not changed. The daily loss limit is enforced for paper trades.",
+        "The Check form starts with these. Existing checks are not changed.",
       ),
       h("div", { class: "actions" }, tradeSave, tradeSaved),
     );
@@ -304,9 +325,9 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       for (const field of [cashBuffer, positionCap, minRewardRisk]) field.error.textContent = "";
       tradeSaved.textContent = "";
 
-      const cash = Number(cashBuffer.input.value);
-      const position = Number(positionCap.input.value);
-      const reward = Number(minRewardRisk.input.value);
+      const cash = numberValue(cashBuffer.input);
+      const position = numberValue(positionCap.input);
+      const reward = numberValue(minRewardRisk.input);
       let valid = true;
 
       if (!Number.isFinite(cash) || cash < 0 || cash > 50) {
@@ -321,6 +342,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
         minRewardRisk.error.textContent = "Enter a value from 0.5 to 5.";
         valid = false;
       }
+      showInvalid([cashBuffer, positionCap, minRewardRisk]);
       if (!valid) return;
 
       tradeSave.disabled = true;
@@ -341,14 +363,14 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       )
         .then(({ error }) => {
           if (error) {
-            cashBuffer.error.textContent = error.message;
+            tradeSaved.textContent = `Could not save: ${error.message}`;
             return;
           }
           invalidateCache(`settings:${user.id}`);
           tradeSaved.textContent = "Saved.";
         })
         .catch(() => {
-          cashBuffer.error.textContent = "Could not save the trade rules.";
+          tradeSaved.textContent = "Could not save the trade rules.";
         })
         .finally(() => {
           tradeSave.disabled = false;
@@ -656,14 +678,14 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
 
         const values = {
           aiEnabled: aiSelect.value === "true",
-          retentionDays: Number(retention.input.value),
-          topN: Number(topN.input.value),
-          nextN: Number(nextN.input.value),
-          minScoreHighlight: Number(highlight.input.value),
-          explainLimitPerDay: Number(explains.input.value),
+          retentionDays: numberValue(retention.input),
+          topN: numberValue(topN.input),
+          nextN: numberValue(nextN.input),
+          minScoreHighlight: numberValue(highlight.input),
+          explainLimitPerDay: numberValue(explains.input),
           nifty500Enabled: run500.value === "true",
-          nifty500Candidates: Number(candidates500.input.value),
-          nifty500MinTradedValue: Number(minTraded500.input.value),
+          nifty500Candidates: numberValue(candidates500.input),
+          nifty500MinTradedValue: numberValue(minTraded500.input),
         };
 
         const limits: Array<[number, number, number, string, string]> = [
@@ -677,7 +699,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             values.nifty500MinTradedValue,
             0,
             Number.MAX_SAFE_INTEGER,
-            "0 or more",
+            "0 upwards",
             "owner-500-min-traded",
           ],
         ];
@@ -698,6 +720,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
             valid = false;
           }
         }
+        showInvalid([...byId.values()]);
         if (!valid) return;
 
         ownerSave.disabled = true;
@@ -707,6 +730,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           body: JSON.stringify(values),
         })
           .then(() => {
+            invalidateCache("api:status:");
             ownerMessage.textContent = "Saved. Changes apply from the next run.";
           })
           .catch((error: unknown) => {
@@ -728,7 +752,6 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
           "App-wide settings. Only ADMIN_EMAILS accounts can change these.",
         ),
         ownerForm,
-        h("p", { class: "small muted" }, "Changes apply from the next run."),
       );
     }
 
@@ -736,7 +759,18 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
     on(signOut, "click", () => {
       signOut.disabled = true;
       signOut.textContent = "Working…";
-      void client.auth.signOut();
+      accountMessage.textContent = "";
+      const failed = (): void => {
+        accountMessage.textContent = "Could not sign out. Try again.";
+        signOut.disabled = false;
+        signOut.textContent = "Sign out";
+      };
+      void client.auth
+        .signOut()
+        .then(({ error }) => {
+          if (error) failed();
+        })
+        .catch(failed);
     });
 
     const accountMessage = h("p", { class: "small", "aria-live": "polite" });

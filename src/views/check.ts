@@ -7,6 +7,12 @@ import { errorBox, loading, pageHeading } from "../ui.js";
 import { errorMessage, getSettings, getWatchlist } from "../data.js";
 import { aiTextBox, checkResultSection } from "./checkResult.js";
 
+const SYMBOL_RE = /^[A-Z0-9.^&-]{1,20}$/;
+
+function checksLeft(count: number): string {
+  return `${count} ${count === 1 ? "check" : "checks"} left today.`;
+}
+
 function field(id: string, labelText: string, input: HTMLElement, wide = false): HTMLElement {
   const wrap = h("div", { class: wide ? "field wide" : "field" }, h("label", { for: id }, labelText), input);
   return wrap;
@@ -88,8 +94,10 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
     replays.value = String(settings?.default_replays ?? 10_000);
 
     const submit = h("button", { class: "btn", type: "submit" }, "Run check");
+    submit.disabled = status.remaining.check <= 0;
+    let left = status.remaining.check;
     const formError = h("p", { class: "error", role: "alert" });
-    const quota = h("p", { class: "small muted" }, `${status.remaining.check} checks left today.`);
+    const quota = h("p", { class: "small muted" }, checksLeft(status.remaining.check));
     const result = h("div");
 
     const form = h(
@@ -107,142 +115,150 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
       formError,
     );
 
-    const numbers = (): { stopValue: string; targetValue: number; replayValue: number } => ({
-      stopValue: stop.value,
-      targetValue: Number(target.value),
-      replayValue: Number(replays.value),
-    });
+    const setLeft = (count: number): void => {
+      left = count;
+      quota.textContent = checksLeft(count);
+    };
+
+    const setBusy = (busy: boolean): void => {
+      submit.disabled = busy || left <= 0;
+      submit.textContent = busy ? "Working…" : "Run check";
+    };
+
+    const paperBox = (checkId: string): HTMLElement => {
+      const logMessage = h("p", { class: "small", role: "status" });
+      const logButton = h("button", { class: "btn secondary", type: "button" }, "Log as paper trade");
+      on(logButton, "click", () => {
+        logButton.disabled = true;
+        logButton.textContent = "Working…";
+        logMessage.textContent = "";
+        void apiFetch<PaperResponse>("/api/paper", {
+          method: "POST",
+          body: JSON.stringify({ checkId }),
+        })
+          .then((paper) => {
+            invalidateCache(`paper:${userId}:`);
+            logMessage.textContent =
+              `Logged ${paper.trade.qty} shares at ${price(paper.trade.symbol, paper.trade.entry)}. ` +
+              "It settles on the evening run.";
+            logButton.textContent = "Logged";
+          })
+          .catch((error: unknown) => {
+            logMessage.textContent = errorMessage(error);
+            logButton.disabled = false;
+            logButton.textContent = "Log as paper trade";
+          });
+      });
+
+      return h(
+        "div",
+        { class: "box" },
+        h("h3", null, "Paper trade"),
+        h(
+          "p",
+          { class: "small muted" },
+          "Save this entry to the journal. No order is placed. Up to 3 a day, and the daily loss limit applies.",
+        ),
+        h("div", { class: "actions" }, logButton, logMessage),
+      );
+    };
+
+    /** Draw one response; an explained check replaces the figures it was run on. */
+    const showResponse = (response: CheckResponse, request: Record<string, unknown>): void => {
+      invalidateCache(`checks:${userId}:`);
+      invalidateCache("api:status:");
+      setLeft(response.quota.checkLeft);
+      clear(result);
+      result.append(checkResultSection(response.result));
+      if (response.result.status === "triggered" && (response.result.sizing?.qty ?? 0) >= 1) {
+        result.append(paperBox(response.checkId));
+      }
+      if (response.aiText) {
+        result.append(aiTextBox(response.aiText));
+        return;
+      }
+
+      const aiSlot = h("div");
+      if (response.aiError) aiSlot.append(h("p", { class: "error", role: "alert" }, response.aiError));
+      if (!status.appSettings.aiEnabled) {
+        aiSlot.append(h("p", { class: "small muted" }, "AI explanations are turned off."));
+        result.append(aiSlot);
+        return;
+      }
+      const explainButton = h(
+        "button",
+        { class: "btn secondary", type: "button" },
+        `Explain with AI (${response.quota.explainLeft} left today)`,
+      );
+      explainButton.disabled = response.quota.explainLeft <= 0 || response.quota.checkLeft <= 0;
+
+      const runExplain = async (): Promise<void> => {
+        // The form stays locked so a second check cannot race this one.
+        setBusy(true);
+        clear(aiSlot);
+        aiSlot.append(loading());
+        try {
+          const explained = await apiFetch<CheckResponse>("/api/check", {
+            method: "POST",
+            body: JSON.stringify({ ...request, explain: true }),
+          });
+          showResponse(explained, request);
+        } catch (error) {
+          clear(aiSlot);
+          aiSlot.append(errorBox(errorMessage(error), () => void runExplain()));
+        } finally {
+          setBusy(false);
+        }
+      };
+
+      on(explainButton, "click", () => void runExplain());
+      aiSlot.append(
+        explainButton,
+        h(
+          "p",
+          { class: "small muted" },
+          "This runs the check again on fresh prices, so it uses one check and the figures above may change.",
+        ),
+      );
+      result.append(aiSlot);
+    };
 
     const runCheck = async (): Promise<void> => {
+      if (submit.disabled) return;
       const symbolValue = symbol.value.trim().toUpperCase();
       formError.textContent = "";
       if (!symbolValue) {
         formError.textContent = "Enter a symbol.";
+        symbol.focus();
+        return;
+      }
+      if (!SYMBOL_RE.test(symbolValue)) {
+        formError.textContent = "Use up to 20 letters, digits, dots, ^, & or -.";
+        symbol.focus();
         return;
       }
 
-      submit.disabled = true;
-      submit.textContent = "Working…";
+      setBusy(true);
       clear(result);
       result.append(loading());
 
-      const { stopValue, targetValue, replayValue } = numbers();
+      const request = {
+        symbol: symbolValue,
+        stop: stop.value,
+        target: Number(target.value),
+        replays: Number(replays.value),
+      };
       try {
         const response = await apiFetch<CheckResponse>("/api/check", {
           method: "POST",
-          body: JSON.stringify({
-            symbol: symbolValue,
-            stop: stopValue,
-            target: targetValue,
-            replays: replayValue,
-          }),
+          body: JSON.stringify(request),
         });
-        invalidateCache(`checks:${userId}:`);
-        invalidateCache("api:status:");
-        quota.textContent = `${response.quota.checkLeft} checks left today.`;
-        clear(result);
-        result.append(checkResultSection(response.result));
-
-        if (response.result.status === "triggered") {
-          const logMessage = h("p", { class: "small", role: "status" });
-          const logButton = h(
-            "button",
-            { class: "btn secondary", type: "button" },
-            "Log as paper trade",
-          );
-          on(logButton, "click", () => {
-            logButton.disabled = true;
-            logButton.textContent = "Working…";
-            logMessage.textContent = "";
-            void apiFetch<PaperResponse>("/api/paper", {
-              method: "POST",
-              body: JSON.stringify({ checkId: response.checkId }),
-            })
-              .then((paper) => {
-                invalidateCache(`paper:${userId}:`);
-                logMessage.textContent =
-                  `Logged ${paper.trade.qty} shares at ${price(paper.trade.symbol, paper.trade.entry)}. ` +
-                  "It settles on the evening run.";
-                logButton.textContent = "Logged";
-              })
-              .catch((error: unknown) => {
-                logMessage.textContent = errorMessage(error);
-                logButton.disabled = false;
-                logButton.textContent = "Log as paper trade";
-              });
-          });
-
-          result.append(
-            h(
-              "div",
-              { class: "box" },
-              h("h3", null, "Paper trade"),
-              h(
-                "p",
-                { class: "small muted" },
-                "Save this entry to the journal. No order is placed. Up to 3 a day, and the daily loss limit applies.",
-              ),
-              h("div", { class: "actions" }, logButton, logMessage),
-            ),
-          );
-        }
-
-        if (response.aiText) {
-          result.append(aiTextBox(response.aiText));
-        } else {
-          const aiSlot = h("div");
-          const explainButton = h(
-            "button",
-            { class: "btn secondary", type: "button" },
-            `Explain with AI (${response.quota.explainLeft} left today)`,
-          );
-          if (response.quota.explainLeft <= 0) explainButton.disabled = true;
-
-          const runExplain = async (): Promise<void> => {
-            explainButton.disabled = true;
-            explainButton.textContent = "Working…";
-            clear(aiSlot);
-            aiSlot.append(loading());
-
-            try {
-              const explained = await apiFetch<CheckResponse>("/api/check", {
-                method: "POST",
-                body: JSON.stringify({
-                  symbol: symbolValue,
-                  stop: stopValue,
-                  target: targetValue,
-                  replays: replayValue,
-                  explain: true,
-                }),
-              });
-              quota.textContent = `${explained.quota.checkLeft} checks left today.`;
-              invalidateCache(`checks:${userId}:`);
-              invalidateCache("api:status:");
-              clear(aiSlot);
-              if (explained.aiText) {
-                aiSlot.append(aiTextBox(explained.aiText));
-              } else {
-                overLimit(aiSlot, explained);
-                explainButton.textContent = `Explain with AI (${explained.quota.explainLeft} left today)`;
-                explainButton.disabled = explained.quota.explainLeft <= 0;
-                aiSlot.append(explainButton);
-              }
-            } catch (error) {
-              clear(aiSlot);
-              aiSlot.append(errorBox(errorMessage(error), () => void runExplain()));
-            }
-          };
-
-          on(explainButton, "click", () => void runExplain());
-          aiSlot.append(explainButton);
-          result.append(aiSlot);
-        }
+        showResponse(response, request);
       } catch (error) {
         clear(result);
         result.append(errorBox(errorMessage(error), () => void runCheck()));
       } finally {
-        submit.disabled = false;
-        submit.textContent = "Run check";
+        setBusy(false);
       }
     };
 
@@ -255,9 +271,4 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
   };
 
   void load();
-}
-
-/** Explain failures that are not thrown (for example a reached daily limit). */
-function overLimit(slot: HTMLElement, response: CheckResponse): void {
-  slot.append(h("p", { class: "error" }, response.aiError ?? "AI explanation unavailable."));
 }

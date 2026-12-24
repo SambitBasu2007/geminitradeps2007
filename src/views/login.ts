@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { h, on } from "../dom.js";
+import { clear, h, on } from "../dom.js";
 import { pageHeading } from "../ui.js";
 
 function field(id: string, labelText: string, input: HTMLElement): HTMLElement {
@@ -70,5 +70,6 @@ export function renderLogin(main: HTMLElement, client: SupabaseClient): void {
       });
   });
 
+  clear(main);
   main.append(pageHeading("Sign in", "Access is by invitation only."), form);
 }

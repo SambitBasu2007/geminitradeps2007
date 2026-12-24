@@ -127,13 +127,19 @@ function pinsSection(ranking: Ranking, pinned: string[], view: AppSettings): HTM
     return row ? [row] : [];
   });
 
-  if (rows.length === 0) {
+  if (pinned.length === 0) {
     section.append(h("p", { class: "muted" }, "No pinned stocks. Pin stocks on the Watchlist page."));
     return section;
   }
 
   for (const row of rows) {
     section.append(stockRow(row, row.rank, { minScore: view.minScoreHighlight }));
+  }
+  const missing = pinned.filter((symbol) => !rows.some((row) => row.symbol === symbol));
+  if (missing.length > 0) {
+    section.append(
+      h("p", { class: "small muted" }, `Not in this report: ${missing.map(shortSymbol).join(", ")}`),
+    );
   }
   return section;
 }
@@ -315,8 +321,8 @@ function drawReport(
   );
   const rows = ranking.all.slice(view.topN, view.topN + view.nextN);
   if (rows.length === 0) next.append(h("p", { class: "muted" }, "No further contenders."));
-  rows.forEach((row, index) =>
-    next.append(stockRow(row, index + 1, { minScore: view.minScoreHighlight })),
+  rows.forEach((row) =>
+    next.append(stockRow(row, row.rank, { minScore: view.minScoreHighlight })),
   );
   panel.append(next);
 
@@ -375,20 +381,22 @@ function drawPair(
     };
   });
 
+  const panel = h("div");
   const paint = (): void => {
-    const tabList = tabs(items, active, (id) => {
-      active = id === "evening" ? "evening" : "morning";
-      paint();
-    });
-    const panel = h("div");
+    clear(panel);
     const report = byKind[active];
     if (report) drawReport(panel, report, pinned, view, universe);
     else panel.append(h("p", { class: "muted" }, noReport(universe)));
-
-    clear(body);
-    body.append(tabList, panel);
   };
 
+  clear(body);
+  body.append(
+    tabs(items, active, (id) => {
+      active = id === "evening" ? "evening" : "morning";
+      paint();
+    }),
+    panel,
+  );
   paint();
 }
 
@@ -409,8 +417,10 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
       });
   main.append(
     pageHeadingWithScope(
-      "Today",
-      "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions.",
+      options.reportId ? "Report" : "Today",
+      options.reportId
+        ? "A saved report from your history."
+        : "Latest scan of your watchlist. Scores rank daily-chart strength; they are not predictions.",
       scopeLabel,
     ),
   );
@@ -435,6 +445,11 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
           ([report, saved, view]) => {
             if (!report) throw new Error("That report was not found.");
             const reportUniverse = report.universe ?? universe;
+            const title = `${report.kind === "morning" ? "Morning" : "Evening"} report`;
+            const heading = main.querySelector("h1");
+            const lede = main.querySelector(".lede");
+            if (heading) heading.textContent = title;
+            if (lede) lede.textContent = `Saved scan from ${dateLabel(report.run_date)}.`;
             scopeLabel.textContent = UNIVERSES[reportUniverse].label;
             if (backLink) {
               backLink.href = `#/history${reportUniverse === "nifty500" ? "?u=nifty500" : ""}`;

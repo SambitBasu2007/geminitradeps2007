@@ -67,7 +67,9 @@ export function renderJournal(main: HTMLElement, client: SupabaseClient, userId:
         h(
           "p",
           { class: "muted" },
-          "No paper trades yet. Run a Check, then use “Log as paper trade”.",
+          "No paper trades yet. ",
+          h("a", { href: "#/check" }, "Run a check"),
+          ", then use “Log as paper trade”.",
         ),
       );
       return;
