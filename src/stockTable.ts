@@ -14,7 +14,7 @@ export interface SortState {
 interface Column {
   key: SortKey;
   label: string;
-  /** Hidden on a phone; the reasons under the name carry the same facts. */
+  /** Hidden on a phone, where a row shows only score, name, price and day. */
   wide?: boolean;
   text?: boolean;
 }
@@ -38,7 +38,7 @@ export function scoreBand(score: number): "high" | "good" | "mid" | "low" {
   return "low";
 }
 
-/** The key to the score colours. */
+/** The key to the score colours, and on a phone how to open a stock. */
 export function scoreKey(): HTMLElement {
   const key = h("p", { class: "small muted score-key" }, "Score:");
   for (const [score, text] of [
@@ -49,6 +49,7 @@ export function scoreKey(): HTMLElement {
   ] as const) {
     key.append(h("span", { class: `score ${scoreBand(score)}` }, text));
   }
+  key.append(h("span", { class: "phone-only" }, "Tap a stock to check it."));
   return key;
 }
 
@@ -145,11 +146,10 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
         h(
           "th",
           { scope: "row" },
-          shortSymbol(row.symbol),
-          h("span", { class: "why" }, row.why.join(" · ")),
+          h("a", { class: "stock-link", href: checkHash(row.symbol) }, shortSymbol(row.symbol)),
         ),
-        h("td", { class: "num" }, price(row.symbol, stats.close)),
-        h("td", { class: `num ${signClass(stats.chgPct)}` }, pct(stats.chgPct)),
+        h("td", { class: "num cell-price" }, price(row.symbol, stats.close)),
+        h("td", { class: `num cell-day ${signClass(stats.chgPct)}` }, pct(stats.chgPct)),
         h(
           "td",
           { class: `num wide ${signClass(stats.chg5Pct ?? 0)}` },
@@ -159,7 +159,7 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
         h("td", { class: "num wide" }, optional(stats.volX, (n) => `${n.toFixed(1)}x`)),
         h(
           "td",
-          { class: "num" },
+          { class: "num cell-score" },
           h("span", { class: `score ${scoreBand(row.score)}` }, row.score),
         ),
         h(
@@ -171,7 +171,7 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
             h(
               "a",
               {
-                class: "btn compact",
+                class: "btn compact check-button",
                 href: checkHash(row.symbol),
                 "aria-label": `Check ${shortSymbol(row.symbol)}`,
               },
@@ -184,5 +184,10 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
     );
   }
 
-  return h("table", { class: "stocks", "aria-label": options.label }, h("thead", null, head), body);
+  return h(
+    "table",
+    { class: `stocks ranked${onSort ? " sortable" : ""}`, "aria-label": options.label },
+    h("thead", null, head),
+    body,
+  );
 }

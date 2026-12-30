@@ -244,7 +244,7 @@ function moversSection(ranking: Ranking, insights: MarketInsights): HTMLElement 
     h("h2", null, "Stocks to look at"),
     h(
       "div",
-      { class: "cards" },
+      { class: "cards swipe" },
       moverCard("Near a breakout", breakouts, (n) => `score ${n}`, "Within 1% of the 20-day high, on above-average volume."),
       moverCard("Unusual volume", volume, (n) => `${n.toFixed(1)}x`, "Compared with the five sessions before."),
       moverCard("Biggest gainers", insights.gainers, pct, "Large jumps can cool off.", true),
