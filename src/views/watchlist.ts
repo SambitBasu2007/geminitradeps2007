@@ -1,5 +1,5 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
-import type { RankedStock, Ranking, Universe } from "../../shared/types.js";
+import type { Ranking, Universe } from "../../shared/types.js";
 import { istDate } from "../../lib/time.js";
 import { UNIVERSES } from "../../lib/config.js";
 import { apiFetch, type RescanResponse, type StatusResponse } from "../api.js";
@@ -7,27 +7,27 @@ import { invalidateCache } from "../cache.js";
 import { downloadCsv, rankingCsv } from "../csv.js";
 import { clear, h, on } from "../dom.js";
 import { shortDate, shortSymbol, timeIst } from "../fmt.js";
-import { togglePin } from "../pins.js";
+import { pinControl } from "../pinControl.js";
 import { scopedHash } from "../router.js";
+import { nextSort, sortStocks, stockTable, type SortState } from "../stockTable.js";
 import {
+  disclosure,
   errorBox,
   loading,
   notice,
   pageHeadingWithScope,
   scopeTabs,
-  stockRow,
 } from "../ui.js";
 import {
   errorMessage,
   getRecentReports,
   getSettings,
   getWatchlist,
+  LATEST_REPORTS,
   latestRanked,
   type ReportRow,
   type WatchlistRow,
 } from "../data.js";
-
-type SortKey = "rank" | "symbol" | "score" | "chg" | "chg5" | "rsi" | "vol";
 
 const EMPTY_RANKING: Ranking = {
   all: [],
@@ -39,42 +39,6 @@ const EMPTY_RANKING: Ranking = {
 
 const SYMBOL_RE = /^[A-Z0-9.^&-]{1,20}$/;
 const MAX_SYMBOLS = 60;
-
-/** Numeric keys start with the largest value first; rank and symbol ascend. */
-function startsDescending(key: SortKey): boolean {
-  return key !== "rank" && key !== "symbol";
-}
-
-function compareNumeric(a: number | undefined, b: number | undefined): number {
-  return (a ?? Number.NEGATIVE_INFINITY) - (b ?? Number.NEGATIVE_INFINITY);
-}
-
-function sortRows(rows: RankedStock[], key: SortKey, reverse: boolean): RankedStock[] {
-  const sorted = rows.slice();
-  switch (key) {
-    case "symbol":
-      sorted.sort((a, b) => a.symbol.localeCompare(b.symbol));
-      break;
-    case "score":
-      sorted.sort((a, b) => a.score - b.score);
-      break;
-    case "chg":
-      sorted.sort((a, b) => a.stats.chgPct - b.stats.chgPct);
-      break;
-    case "chg5":
-      sorted.sort((a, b) => compareNumeric(a.stats.chg5Pct, b.stats.chg5Pct));
-      break;
-    case "rsi":
-      sorted.sort((a, b) => compareNumeric(a.stats.rsi, b.stats.rsi));
-      break;
-    case "vol":
-      sorted.sort((a, b) => compareNumeric(a.stats.volX, b.stats.volX));
-      break;
-    default:
-      sorted.sort((a, b) => a.rank - b.rank);
-  }
-  return reverse !== startsDescending(key) ? sorted.reverse() : sorted;
-}
 
 /** The ranked watchlist plus the manage-list form. */
 export function renderWatchlist(
@@ -103,9 +67,10 @@ export function renderWatchlist(
     body.append(loading());
     try {
       const [reports, watchlist, status, settings] = await Promise.all([
-        getRecentReports(client, 40, universe),
+        getRecentReports(client, LATEST_REPORTS, universe),
         getWatchlist(client, universe),
-        apiFetch<StatusResponse>("/api/status"),
+        // The saved ranking is still useful when only the server is down.
+        apiFetch<StatusResponse>("/api/status").catch(() => null),
         getSettings(client, userId),
       ]);
       draw(reports, watchlist, status, settings?.pinned ?? []);
@@ -118,7 +83,7 @@ export function renderWatchlist(
   const draw = (
     reports: ReportRow[],
     watchlist: WatchlistRow[],
-    status: StatusResponse,
+    status: StatusResponse | null,
     initialPins: string[],
   ): void => {
     clear(body);
@@ -126,39 +91,34 @@ export function renderWatchlist(
     const sourceReport = latestRanked(reports);
     let ranking: Ranking = sourceReport?.ranking ?? EMPTY_RANKING;
     let liveAt: string | null = null;
-    let rescanLeft = status.remaining.rescan;
-    let sortKey: SortKey = "rank";
-    let reverse = false;
+    let rescanLeft = status?.remaining.rescan ?? 0;
+    let sort: SortState = { key: "rank", descending: false };
     let minShow = universe === "nifty500" ? 50 : 0;
     const rescanCost = universe === "nifty500" ? 3 : 1;
     let symbols = watchlist.slice();
-    let pinned = initialPins.slice();
+    const pins = pinControl(client, userId, initialPins);
 
-    const rankingSection = h("section", null, h("h2", null, "Ranking"));
+    const rankingSection = h("section");
     const sourceLine = h("p", { class: "small muted" });
-    const rowsBox = h("div", { class: "tile light" });
+    const rowsBox = h("div");
     const actionError = h("div");
-    let savingPins = false;
 
     const rescanButton = h("button", { class: "btn secondary", type: "button" });
-    const reverseButton = h("button", { class: "btn secondary", type: "button", "aria-pressed": "false" }, "Reverse");
     const csvButton = h("button", { class: "btn secondary", type: "button" }, "Download CSV");
-    const sort = h("select", { id: "sort", name: "sort", class: "sort" });
-    for (const [value, label] of [
-      ["rank", "Rank"],
-      ["symbol", "Symbol"],
-      ["score", "Score"],
-      ["chg", "Day change"],
-      ["chg5", "5-day change"],
-      ["rsi", "RSI"],
-      ["vol", "Volume"],
-    ] as const) {
-      sort.append(h("option", { value }, label));
-    }
+    const search = h("input", {
+      id: "stock-search",
+      name: "stock-search",
+      type: "search",
+      placeholder: "Find a stock",
+      "aria-label": "Find a stock",
+      autocomplete: "off",
+      value: "",
+    });
 
     const paintSource = (): void => {
       if (liveAt) {
-        sourceLine.textContent = `Live rescan at ${timeIst(liveAt)}`;
+        sourceLine.textContent =
+          `Live rescan at ${timeIst(liveAt)}. During market hours, volume is from the last full session.`;
       } else if (sourceReport) {
         sourceLine.textContent = `From the ${sourceReport.kind} report, ${shortDate(sourceReport.run_date)}`;
       } else {
@@ -169,79 +129,48 @@ export function renderWatchlist(
     const paintRescanButton = (busy: boolean): void => {
       const left = universe === "nifty500" ? Math.floor(rescanLeft / rescanCost) : rescanLeft;
       const label = universe === "nifty500" ? "Rescan Nifty 500" : "Rescan now";
-      rescanButton.textContent = busy ? "Working…" : `${label} (${left} left today)`;
+      rescanButton.textContent = busy
+        ? "Working…"
+        : status
+          ? `${label} (${left} left today)`
+          : "Rescan unavailable";
       rescanButton.disabled = busy || rescanLeft < rescanCost;
-    };
-
-    const paintPin = (symbol: string, button: HTMLButtonElement): void => {
-      const text = pinned.includes(symbol) ? "Unpin" : "Pin";
-      button.textContent = text;
-      button.setAttribute("aria-label", `${text} ${shortSymbol(symbol)}`);
-    };
-
-    const changePin = (symbol: string, button: HTMLButtonElement, message: HTMLElement): void => {
-      // Pins are saved as one list, so overlapping saves would drop a change.
-      if (savingPins) return;
-      message.textContent = "";
-      const change = togglePin(pinned, symbol);
-      if (change.error) {
-        message.textContent = change.error;
-        return;
-      }
-
-      savingPins = true;
-      button.textContent = "Saving…";
-      void Promise.resolve(
-        client.from("settings").upsert(
-          { user_id: userId, pinned: change.pinned },
-          { onConflict: "user_id" },
-        ),
-      )
-        .then(({ error }) => {
-          if (error) {
-            message.textContent = error.message;
-            return;
-          }
-          pinned = change.pinned;
-          invalidateCache(`settings:${userId}`);
-        })
-        .catch(() => {
-          message.textContent = "Could not save the pins.";
-        })
-        .finally(() => {
-          savingPins = false;
-          paintPin(symbol, button);
-        });
     };
 
     const paintRows = (): void => {
       clear(rowsBox);
       csvButton.disabled = ranking.all.length === 0;
-      const rows = sortRows(ranking.all, sortKey, reverse);
+      const query = search.value.trim().toUpperCase();
+      const rows = sortStocks(ranking.all, sort).filter((row) =>
+        shortSymbol(row.symbol).toUpperCase().includes(query),
+      );
       if (rows.length === 0) {
-        rowsBox.append(h("p", { class: "muted" }, "No ranked stocks yet."));
+        rowsBox.append(
+          h("p", { class: "muted" }, query ? `No ranked stock matches ${query}.` : "No ranked stocks yet."),
+        );
         return;
       }
       const visible = minShow > 0 ? rows.slice(0, minShow) : rows;
-      for (const row of visible) {
-        const pin = h("button", { class: "btn secondary", type: "button" });
-        const message = h("p", { class: "error", role: "alert" });
-        paintPin(row.symbol, pin);
-        on(pin, "click", () => changePin(row.symbol, pin, message));
-        const item = stockRow(row, row.rank, {
-          action: pin,
-          minScore: status.appSettings.minScoreHighlight,
-        });
-        item.append(message);
-        rowsBox.append(item);
-      }
+      rowsBox.append(
+        stockTable(visible, {
+          label: "Ranked stocks",
+          pins,
+          minScore: status?.appSettings.minScoreHighlight,
+          sort,
+          onSort: (key) => {
+            sort = nextSort(sort, key);
+            paintRows();
+            rowsBox.querySelector<HTMLElement>(`[data-sort="${key}"]`)?.focus();
+          },
+        }),
+      );
       if (minShow > 0 && rows.length > minShow) {
         const more = h("button", { class: "btn secondary", type: "button" }, "Show 50 more");
         on(more, "click", () => {
           minShow += 50;
           paintRows();
         });
-        rowsBox.append(more);
+        rowsBox.append(h("div", { class: "actions" }, more));
       }
     };
 
@@ -271,15 +200,11 @@ export function renderWatchlist(
     };
 
     on(rescanButton, "click", () => void runRescan());
-    on(reverseButton, "click", () => {
-      reverse = !reverse;
-      reverseButton.setAttribute("aria-pressed", String(reverse));
-      paintRows();
-    });
+    on(search, "input", paintRows);
     on(csvButton, "click", () => {
       clear(actionError);
       try {
-        const rows = sortRows(ranking.all, sortKey, reverse);
+        const rows = sortStocks(ranking.all, sort);
         const kind = liveAt ? "live" : sourceReport?.kind ?? "ranking";
         const date = liveAt
           ? istDate(Date.parse(liveAt))
@@ -289,14 +214,6 @@ export function renderWatchlist(
         actionError.append(h("p", { class: "error" }, "Could not build the CSV file."));
       }
     });
-    on(sort, "change", () => {
-      const value = sort.value as SortKey;
-      sortKey = value;
-      reverse = false;
-      reverseButton.setAttribute("aria-pressed", "false");
-      paintRows();
-    });
-
     paintSource();
     paintRescanButton(false);
     paintRows();
@@ -306,12 +223,12 @@ export function renderWatchlist(
       h(
         "div",
         { class: "actions" },
-        h("div", { class: "field" }, h("label", { for: "sort" }, "Sort by"), sort),
-        reverseButton,
-        csvButton,
+        search,
         rescanButton,
+        csvButton,
       ),
       actionError,
+      pins.message,
       rowsBox,
     );
 
@@ -332,7 +249,7 @@ export function renderWatchlist(
       return;
     }
 
-    const manageSection = h("section", null, h("h2", null, "Manage list"));
+    const manageSection = disclosure("Manage list");
     const addInput = h("input", {
       id: "add-symbol",
       name: "symbol",

@@ -2,7 +2,7 @@ import type { TradeCheckResult } from "../../shared/types.js";
 import { istDate } from "../../lib/time.js";
 import { h } from "../dom.js";
 import { dateLabel, price, prob, rupee, shortSymbol, timeIst } from "../fmt.js";
-import { facts, label, notice } from "../ui.js";
+import { disclosure, facts, label, notice } from "../ui.js";
 
 function entryLabel(status: TradeCheckResult["status"]): HTMLElement {
   switch (status) {
@@ -18,139 +18,91 @@ function entryLabel(status: TradeCheckResult["status"]): HTMLElement {
   }
 }
 
-function subList(title: string, items: string[]): HTMLElement | null {
-  if (items.length === 0) return null;
-  const list = h("ul", { class: "list" });
-  for (const item of items) list.append(h("li", null, item));
-  return h("div", null, h("p", { class: "small muted" }, title), list);
-}
-
-function exitPlanBlock(result: TradeCheckResult & { plan: NonNullable<TradeCheckResult["plan"]>; entry: number }): HTMLElement {
-  const plan = result.plan;
-  return h(
-    "div",
-    { class: "box" },
-    h("h3", null, "Exit plan"),
-    facts([
-      ["Entry", price(result.symbol, result.entry)],
-      ["Stop", price(result.symbol, plan.stop)],
-      ["Target", price(result.symbol, plan.target)],
-      ["Risk per share", rupee(plan.riskPerShare)],
-      ["Reward to risk", `${plan.targetR}R`],
-      ["Flat by", `${plan.flatBy} IST`],
-    ]),
-  );
-}
-
-function replayBlock(result: TradeCheckResult & { replay: NonNullable<TradeCheckResult["replay"]> }): HTMLElement {
-  const replay = result.replay;
-  const history = replay.history;
-  const monteCarlo = replay.monteCarlo;
-
-  return h(
-    "div",
-    { class: "box" },
-    h("h3", null, "Replay"),
-    h("p", null, h("strong", null, `${replay.verdict}.`)),
-    facts([
-      ["Target first", prob(monteCarlo.pTarget)],
-      ["Stop first", prob(monteCarlo.pStop)],
-      ["Neither", prob(monteCarlo.pNeither)],
-      ["Ends above entry", prob(monteCarlo.pGreen)],
-      [
-        "Typical close range",
-        `${price(result.symbol, monteCarlo.p5Close)} to ${price(result.symbol, monteCarlo.p95Close)}`,
-      ],
-    ]),
-    h(
-      "p",
-      { class: "small" },
-      `History: ${history.triggered} of ${history.sessions} sessions triggered; ` +
-        `${history.target} hit target, ${history.stop} hit stop, ${history.close} closed at the bell.`,
-    ),
-    h("p", { class: "small muted" }, replay.note),
-  );
-}
-
-function sizingBlock(result: TradeCheckResult & { sizing: NonNullable<TradeCheckResult["sizing"]> }): HTMLElement {
-  const sizing = result.sizing;
-  const block = h(
-    "div",
-    { class: "box" },
-    h("h3", null, "Position size"),
-    facts([
-      ["Quantity", String(sizing.qty)],
-      ["Cost", price(result.symbol, sizing.cost)],
-      ["Max loss", rupee(sizing.maxLoss)],
-      ["Limited by", sizing.boundBy],
-    ]),
-  );
-  if (sizing.refusal) block.append(notice("bad", sizing.refusal));
-  return block;
-}
-
-function riskBlock(result: TradeCheckResult & { risk: NonNullable<TradeCheckResult["risk"]> }): HTMLElement {
-  const risk = result.risk;
-  const block = h(
-    "div",
-    { class: "box" },
-    h("h3", null, "Risk check"),
-    h("p", null, risk.pass ? label("pass", "PASS") : label("block", "BLOCK")),
-  );
-
-  const blocks = subList("Reasons", risk.blocks);
-  const warnings = subList("Warnings", risk.warnings);
-  if (blocks) block.append(blocks);
-  if (warnings) block.append(warnings);
-  if (!blocks && !warnings) block.append(h("p", { class: "small muted" }, "No reasons or warnings."));
-  return block;
+/** The answer in one line, before any figures. */
+function headline(result: TradeCheckResult): HTMLElement {
+  if (result.risk) {
+    return result.risk.pass ? label("pass", "PASS") : label("block", "BLOCK");
+  }
+  return entryLabel(result.status);
 }
 
 /**
- * The five result blocks used by the Check page and by saved-check history.
- * Text, labels and figures are identical in both places.
+ * One check, answer first: verdict, reasons and the figures needed to act.
+ * `action` (the paper-trade box) follows, then the working in closed sections.
+ * The Check page and saved-check history share this.
  */
-export function checkResultSection(result: TradeCheckResult): HTMLElement {
-  const wrap = h("div");
-  wrap.append(h("h2", null, `Result: ${shortSymbol(result.symbol)}`));
-
-  const entry = h(
-    "div",
-    { class: "box" },
-    h("h3", null, "Entry"),
-    h("p", null, entryLabel(result.status), " ", result.reason),
+export function checkResultSection(result: TradeCheckResult, action?: HTMLElement): HTMLElement {
+  const { plan, sizing, risk, replay, last, entry } = result;
+  const answer = h(
+    "section",
+    { class: "box answer" },
+    h("div", { class: "answer-head" }, h("h2", null, shortSymbol(result.symbol)), headline(result)),
   );
-  wrap.append(entry);
+  const wrap = h("div", null, answer);
 
-  if (
-    result.status !== "triggered" ||
-    result.entry === undefined ||
-    !result.plan ||
-    !result.replay ||
-    !result.sizing ||
-    !result.risk
-  ) {
-    if (result.status === "waiting") {
-      wrap.append(h("p", { class: "muted" }, "Check again after the next 5-minute bar."));
-    } else if (result.status === "before_open") {
-      wrap.append(h("p", { class: "muted" }, "Check again from about 09:45 IST."));
-    }
-    return wrap;
+  if (risk && risk.blocks.length > 0) {
+    const reasons = h("ul", { class: "list" });
+    for (const reason of risk.blocks) reasons.append(h("li", null, reason));
+    answer.append(reasons);
   }
+  answer.append(
+    h("p", { class: "small muted" }, `${result.reason}${result.entryTime ? ` (entry ${result.entryTime} IST)` : ""}`),
+  );
 
-  const complete = result as TradeCheckResult & {
-    entry: number;
-    plan: NonNullable<TradeCheckResult["plan"]>;
-    replay: NonNullable<TradeCheckResult["replay"]>;
-    sizing: NonNullable<TradeCheckResult["sizing"]>;
-    risk: NonNullable<TradeCheckResult["risk"]>;
-  };
+  if (result.status === "waiting") {
+    answer.append(h("p", null, "Check again after the next 5-minute bar."));
+  } else if (result.status === "before_open") {
+    answer.append(h("p", null, "Check again from about 09:45 IST."));
+  }
+  if (entry === undefined || !plan || !replay || !sizing || !risk) return wrap;
 
+  const figures: Array<[string, string]> = [
+    ["Entry", price(result.symbol, entry)],
+    ["Stop", price(result.symbol, plan.stop)],
+    ["Target", price(result.symbol, plan.target)],
+    ["Quantity", String(sizing.qty)],
+    ["Max loss", rupee(sizing.maxLoss)],
+    ["Flat by", `${plan.flatBy} IST`],
+  ];
+  if (last) figures.unshift(["Price at check", price(result.symbol, last.price)]);
+  answer.append(facts(figures));
+  if (sizing.refusal) answer.append(notice("bad", sizing.refusal));
+  for (const warning of risk.warnings) answer.append(notice("warn", warning));
+
+  if (action) wrap.append(action);
+
+  const history = replay.history;
+  const odds = replay.monteCarlo;
   wrap.append(
-    exitPlanBlock(complete),
-    replayBlock(complete),
-    sizingBlock(complete),
-    riskBlock(complete),
+    disclosure(
+      `Replay odds: ${replay.verdict.toLowerCase()}`,
+      facts([
+        ["Target first", prob(odds.pTarget)],
+        ["Stop first", prob(odds.pStop)],
+        ["Neither", prob(odds.pNeither)],
+        ["Ends above entry", prob(odds.pGreen)],
+        [
+          "Typical close range",
+          `${price(result.symbol, odds.p5Close)} to ${price(result.symbol, odds.p95Close)}`,
+        ],
+      ]),
+      h(
+        "p",
+        { class: "small" },
+        `History: ${history.triggered} of ${history.sessions} sessions triggered; ` +
+          `${history.target} hit target, ${history.stop} hit stop, ${history.close} closed at the bell.`,
+      ),
+      h("p", { class: "small muted" }, replay.note),
+    ),
+    disclosure(
+      "Size and risk details",
+      facts([
+        ["Cost", price(result.symbol, sizing.cost)],
+        ["Limited by", sizing.boundBy],
+        ["Risk per share", rupee(plan.riskPerShare)],
+        ["Reward to risk", `${plan.targetR}R`],
+      ]),
+    ),
   );
   return wrap;
 }

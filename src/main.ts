@@ -183,7 +183,7 @@ function renderRoute(
       renderWatchlist(main, client, user.id, route.universe);
       return;
     case "check":
-      renderCheck(main, client, user.id);
+      renderCheck(main, client, user.id, route.symbol);
       return;
     case "journal":
       renderJournal(main, client, user.id);

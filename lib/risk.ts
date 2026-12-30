@@ -1,5 +1,5 @@
 import type { RiskVerdict, Sizing, TradePlan, TradeSettings } from "../shared/types.js";
-import { MIN_REWARD_RISK, type MarketSpec } from "./config.js";
+import { MAX_ENTRY_DRIFT_R, MIN_REWARD_RISK, type MarketSpec } from "./config.js";
 import { hhmm } from "./time.js";
 
 interface RiskInput {
@@ -10,6 +10,10 @@ interface RiskInput {
   nowMinute: number;
   lastBarAgeMin: number;
   verdict: string;
+  /** What happened since the entry; omitted means nothing yet. */
+  outcome?: "live" | "stop" | "target";
+  /** Latest price minus the entry price. */
+  drift?: number;
 }
 
 /** PASS or BLOCK. Warnings never block. */
@@ -17,6 +21,16 @@ export function riskVerdict(input: RiskInput): RiskVerdict {
   const { sizing, plan, settings, spec, nowMinute, lastBarAgeMin, verdict } = input;
   const blocks: string[] = [];
   const warnings: string[] = [];
+
+  if (input.outcome === "stop") {
+    blocks.push("the stop was already touched after this entry, so the setup is over");
+  } else if (input.outcome === "target") {
+    blocks.push("the target was already touched after this entry, so the move is done");
+  } else if ((input.drift ?? 0) > MAX_ENTRY_DRIFT_R * plan.riskPerShare) {
+    blocks.push(
+      `the price is already ${(input.drift ?? 0).toFixed(2)} above the entry, too far to use this plan`,
+    );
+  }
 
   if (sizing.qty < 1) blocks.push("position size is below one share");
 
@@ -43,7 +57,6 @@ export function riskVerdict(input: RiskInput): RiskVerdict {
   if (lastBarAgeMin > 15) {
     warnings.push("the last bar is more than 15 minutes old; Yahoo may lag");
   }
-  warnings.push("max daily loss is shown but not enforced in this version");
 
   return { pass: blocks.length === 0, blocks, warnings };
 }

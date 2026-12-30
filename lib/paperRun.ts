@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type { PaperTrade } from "../shared/types.js";
 import { fetchChart } from "./yahoo.js";
-import { settlePaperTrade, voidIfStale, type PaperPosition } from "./paper.js";
+import { realisedLoss, settlePaperTrade, voidIfStale, type PaperPosition } from "./paper.js";
 
 interface SettleSummary {
   settled: number;
@@ -13,11 +13,38 @@ function positionOf(trade: PaperTrade): PaperPosition {
   return {
     tradeDate: trade.trade_date,
     entryTs: Math.floor(Date.parse(trade.entry_ts) / 1000),
-    entry: trade.entry,
-    stop: trade.stop,
-    target: trade.target,
-    qty: trade.qty,
+    entry: Number(trade.entry),
+    stop: Number(trade.stop),
+    target: Number(trade.target),
+    qty: Number(trade.qty),
   };
+}
+
+/**
+ * Rupees lost so far today, including open trades whose stop has already been
+ * touched. The evening run is what records a result, so without this the daily
+ * loss limit would see nothing during market hours. Returns null when a price
+ * chart cannot be read, because the loss is then unknown.
+ */
+export async function lossSoFar(trades: PaperTrade[]): Promise<number | null> {
+  const open = trades.filter((trade) => trade.status === "open");
+  const symbols = [...new Set(open.map((trade) => trade.symbol))];
+  const charts = new Map(
+    await Promise.all(
+      symbols.map(
+        async (symbol) => [symbol, await fetchChart(symbol, { range: "5d", interval: "5m" })] as const,
+      ),
+    ),
+  );
+
+  let loss = realisedLoss(trades);
+  for (const trade of open) {
+    const chart = charts.get(trade.symbol);
+    if (!chart?.ok) return null;
+    const result = settlePaperTrade(positionOf(trade), chart.data.bars, chart.data.gmtoffset);
+    if (result.status === "stop" && result.pnl !== null && result.pnl < 0) loss -= result.pnl;
+  }
+  return loss;
 }
 
 /**

@@ -73,6 +73,9 @@ function fail(error: { message: string }): never {
   throw new Error(error.message);
 }
 
+/** Enough rows for the latest morning and evening, even after a few skipped days. */
+export const LATEST_REPORTS = 10;
+
 /** Newest reports first for one universe, up to `limit` rows. */
 export function getRecentReports(
   client: SupabaseClient,
@@ -105,15 +108,18 @@ export function getReport(client: SupabaseClient, id: string): Promise<ReportRow
   });
 }
 
-/** The latest report of each kind, for the Today tabs. */
-export function latestByKind(reports: ReportRow[]): {
-  morning: ReportRow | null;
-  evening: ReportRow | null;
-} {
-  return {
-    morning: reports.find((row) => row.kind === "morning") ?? null,
-    evening: reports.find((row) => row.kind === "evening") ?? null,
+/**
+ * The latest usable report of each kind, for the Today tabs. A failed or
+ * skipped one is used only when there is nothing better, so its reason shows.
+ */
+export function latestByKind<T extends { kind: string; status: string }>(
+  reports: T[],
+): { morning: T | null; evening: T | null } {
+  const pick = (kind: ReportKind): T | null => {
+    const rows = reports.filter((row) => row.kind === kind);
+    return rows.find((row) => row.status === "ok" || row.status === "partial") ?? rows[0] ?? null;
   };
+  return { morning: pick("morning"), evening: pick("evening") };
 }
 
 /** The newest report that carries a ranking, evening preferred on a tie. */

@@ -58,7 +58,9 @@ async function buildWatchlistRanking(): Promise<Ranking> {
   for (let i = 0; i < watchlist.length; i++) {
     const symbol = watchlist[i]!;
     const chart = charts[i];
-    statsBySymbol[symbol] = chart?.ok ? computeStock(chart.data.bars, chart.data.gmtoffset) : null;
+    statsBySymbol[symbol] = chart?.ok
+      ? computeStock(chart.data.bars, chart.data.gmtoffset, Date.now())
+      : null;
   }
 
   return buildRanking(statsBySymbol);
@@ -79,6 +81,7 @@ async function buildNifty500Ranking(): Promise<Ranking> {
     budgetMs: SCAN_BUDGET_MS,
     candidates: uni.nifty500Candidates,
     minTradedValue: uni.nifty500MinTradedValue,
+    nowMs: Date.now(),
   });
   return scan.ranking;
 }

@@ -43,9 +43,17 @@ function read<T>(key: string, target: CacheStorageLike | null): CacheEntry<T> | 
   }
 }
 
-/** Reuse a successful result for a short period, including across page reloads. */
-export function cached<T>(key: string, ttlMs: number, load: () => Promise<T>): Promise<T> {
-  const target = storage();
+/**
+ * Reuse a successful result for a short period, including across page reloads.
+ * Pass `persist: false` for a large value that should stay in memory only.
+ */
+export function cached<T>(
+  key: string,
+  ttlMs: number,
+  load: () => Promise<T>,
+  options: { persist?: boolean } = {},
+): Promise<T> {
+  const target = options.persist === false ? null : storage();
   const hit = read<T>(key, target);
   if (hit) return Promise.resolve(hit.value);
 

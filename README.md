@@ -295,11 +295,21 @@ images, and no second brand accent. The interface is light-only. Colour is
 never the only signal: signed changes carry `+`/`-`, and statuses are written
 words such as Complete, Partial, Skipped, Failed, PASS and BLOCK.
 
+Today puts the useful parts first: where the trading day stands, the indices,
+the top picks, the review of the morning's picks (evening only), pins and the
+AI outlook. Contenders and scan details are in closed sections below. Every
+listed stock has a Check link and a Pin button.
+
+A check blocks an entry when the stop or target has already been touched since
+the trigger, or when the price is more than half the risk above the entry. A
+paper trade is filled at the price seen by the check, must be logged within 10
+minutes, and is limited to one per stock per day.
+
 | Hash | Screen |
 | --- | --- |
 | `#/today` (default) | Latest Morning and Evening report |
 | `#/watchlist` | Ranked watchlist, sorting, rescan and the manage-list form |
-| `#/check` | One opening-range check with an optional Gemini explanation |
+| `#/check` | One opening-range check with an optional Gemini explanation; `?s=TCS.NS` fills in the symbol |
 | `#/history` | Reports by date and the signed-in user's saved checks |
 | `#/history/<reportId>` | One report, using the Today renderer |
 | `#/history/check/<checkId>` | One saved check, using the Check renderer |
@@ -422,6 +432,9 @@ export const NSE_HOLIDAYS: string[] = [
 ];
 ```
 
+The list ships with the 2027 weekday holidays from NSE circular
+NSE/CMTR/78111 (22 December 2026).
+
 Add every NSE trading holiday for the year as a `YYYY-MM-DD` string, in any
 order. Weekends are detected separately. Because this is server code, a change
 needs a new commit and a Vercel redeploy. Until the list contains at least one
@@ -474,7 +487,9 @@ most day traders lose money, so paper-trade first.
   times are approximate.
 - The replay is a close-based simulation from the stock's own recent bars. It
   is a plausibility check, not a forecast.
-- The daily loss limit is shown but not enforced in version 1.
+- The daily loss limit applies to paper trades only. It counts settled losses
+  and open trades whose stop has been touched; it cannot see your broker account.
+- During market hours a live rescan scores volume from the last full session.
 - Holidays come from a list you maintain. A missing holiday means a report
   built from the last session's data.
 

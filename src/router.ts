@@ -6,7 +6,14 @@ export type Route = {
   universe: Universe;
   reportId?: string;
   checkId?: string;
+  /** Symbol to put in the Check form. */
+  symbol?: string;
 };
+
+/** The Check page with a symbol already filled in. */
+export function checkHash(symbol: string): string {
+  return `#/check?s=${encodeURIComponent(symbol)}`;
+}
 
 export function scopedHash(page: "today" | "watchlist" | "history", universe: Universe): string {
   return `#/${page}?u=${universe}`;
@@ -23,7 +30,10 @@ export function parseRoute(hash: string): Route {
 
   const page = parts[0];
   if (page === "watchlist") return { page: "watchlist", universe };
-  if (page === "check") return { page: "check", universe: DEFAULT_UNIVERSE };
+  if (page === "check") {
+    const symbol = params.get("s");
+    return { page: "check", universe: DEFAULT_UNIVERSE, ...(symbol ? { symbol } : {}) };
+  }
   if (page === "journal") return { page: "journal", universe: DEFAULT_UNIVERSE };
   if (page === "settings") return { page: "settings", universe: DEFAULT_UNIVERSE };
 

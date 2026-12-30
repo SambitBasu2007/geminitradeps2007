@@ -59,7 +59,7 @@ describe("GET /api/status", () => {
       evening: { run_date: "2026-12-09", status: "ok" },
       morning500: { run_date: "2026-12-11", status: "ok" },
       evening500: { run_date: "2026-12-11", status: "partial" },
-      holidaysConfigured: false,
+      holidaysConfigured: true,
       geminiConfigured: false,
       retentionDays: 14,
       limits: { check: 30, explain: 5, rescan: 10 },

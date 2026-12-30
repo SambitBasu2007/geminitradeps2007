@@ -140,6 +140,9 @@ export const CASH_BUFFER_PCT = 10;
 export const MAX_POSITION_PCT = 75;
 export const MIN_REWARD_RISK = 1.0;
 
+/** An entry is gone once the price is this many times the risk above it. */
+export const MAX_ENTRY_DRIFT_R = 0.5;
+
 /** Setup shape. */
 export const OR_MINUTES = 15;
 export const BAR_MINUTES = 5;

@@ -1,7 +1,6 @@
-import type { RankedStock, Universe } from "../shared/types.js";
+import type { Universe } from "../shared/types.js";
 import { UNIVERSES } from "../lib/config.js";
 import { h, on, type Child } from "./dom.js";
-import { pct, price, signClass, shortSymbol } from "./fmt.js";
 
 type NoticeKind = "good" | "warn" | "bad" | "";
 type LabelKind = "pass" | "block" | "wait" | "";
@@ -83,77 +82,6 @@ export function statusText(status: string): string {
     default:
       return status;
   }
-}
-
-function signed(n: number): HTMLElement {
-  return h("span", { class: `num ${signClass(n)}`.trim() }, pct(n));
-}
-
-interface StockView {
-  /** Show the muted line when the score is under this value. */
-  minScore?: number;
-  /** Optional trailing action, such as a Pin button. */
-  action?: HTMLElement;
-}
-
-/** Top-5 card: rank, symbol, score, reasons and the available facts. */
-export function stockCard(row: RankedStock, view: StockView = {}): HTMLElement {
-  const items: Array<[string, Child | Child[]]> = [["Price", price(row.symbol, row.stats.close)]];
-  items.push(["Day", signed(row.stats.chgPct)]);
-  if (row.stats.chg5Pct !== undefined) items.push(["5-day", signed(row.stats.chg5Pct)]);
-  if (row.stats.rsi !== undefined) items.push(["RSI", row.stats.rsi.toFixed(1)]);
-  if (row.stats.volX !== undefined) {
-    items.push(["Volume vs average", `${row.stats.volX.toFixed(1)}x`]);
-  }
-  if (row.stats.fromHigh20 !== undefined) {
-    items.push(["From 20-day high", `${row.stats.fromHigh20.toFixed(2)}%`]);
-  }
-
-  const card = h(
-    "article",
-    { class: "stock" },
-    h(
-      "header",
-      null,
-      h("span", { class: "rank" }, String(row.rank)),
-      h("h3", null, shortSymbol(row.symbol)),
-      h("span", { class: "score num" }, `Score ${row.score}/100`),
-    ),
-    h("p", { class: "why" }, row.why.join(" · ")),
-    facts(items),
-  );
-  if (view.minScore !== undefined && row.score < view.minScore) {
-    card.append(h("p", { class: "small muted" }, "Below the highlight score"));
-  }
-  return card;
-}
-
-/** One stock row for contenders and the watchlist. */
-export function stockRow(
-  row: RankedStock,
-  rank: number = row.rank,
-  view: StockView = {},
-): HTMLElement {
-  const main = h(
-    "div",
-    { class: "row-main" },
-    h("span", { class: "rank" }, String(rank)),
-    h("strong", null, shortSymbol(row.symbol)),
-    h("span", { class: "num" }, price(row.symbol, row.stats.close)),
-    signed(row.stats.chgPct),
-    h(
-      "span",
-      { class: "row-end" },
-      h("span", { class: "score num" }, `Score ${row.score}`),
-      view.action,
-    ),
-  );
-
-  const rowEl = h("div", { class: "row" }, main, h("p", { class: "why" }, row.why.join(" · ")));
-  if (view.minScore !== undefined && row.score < view.minScore) {
-    rowEl.append(h("p", { class: "small muted" }, "Below the highlight score"));
-  }
-  return rowEl;
 }
 
 interface TabItem {
@@ -240,4 +168,7 @@ export function errorBox(message: string, onRetry: () => void): HTMLElement {
   return box;
 }
 
-export { shortSymbol };
+/** Secondary detail that stays closed until it is wanted. */
+export function disclosure(title: string, ...children: Child[]): HTMLElement {
+  return h("details", { class: "more" }, h("summary", null, title), ...children);
+}

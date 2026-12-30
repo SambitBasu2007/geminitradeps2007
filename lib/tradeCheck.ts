@@ -1,6 +1,8 @@
-import type { Chart, TradeCheckResult, TradeSettings } from "../shared/types.js";
+import type { Bar, Chart, TradeCheckResult, TradeSettings } from "../shared/types.js";
 import { BAR_MINUTES, type MarketSpec } from "./config.js";
 import { buildPlan } from "./exit.js";
+import { round2 } from "./indicators.js";
+import { settlePaperTrade } from "./paper.js";
 import { evaluateSession, sessionSlots } from "./orb.js";
 import { runReplay } from "./replay.js";
 import { riskVerdict } from "./risk.js";
@@ -91,7 +93,29 @@ export function tradeCheck(input: TradeCheckInput): TradeCheckResult {
     }
   }
 
+  // What the price has done since the trigger. Bars that start at or after
+  // `nowSec` are ignored; the bar still forming supplies the latest price.
+  const seen = slots.filter((bar): bar is Bar => bar !== undefined && bar.t < nowSec);
+  const lastBar = seen[seen.length - 1];
+  const since = settlePaperTrade(
+    {
+      tradeDate: asOf,
+      entryTs: setup.entryTs ?? nowSec,
+      entry,
+      stop: plan.stop,
+      target: plan.target,
+      qty: 1,
+    },
+    seen,
+    chart.gmtoffset,
+    spec,
+  ).status;
+  const outcome = since === "stop" || since === "target" ? since : "live";
+  const last = lastBar ? { price: round2(lastBar.c), ts: lastBar.t } : undefined;
+
   const risk = riskVerdict({
+    outcome,
+    drift: last ? round2(last.price - entry) : 0,
     sizing,
     plan,
     settings,
@@ -110,5 +134,7 @@ export function tradeCheck(input: TradeCheckInput): TradeCheckResult {
     replay,
     sizing,
     risk,
+    last,
+    outcome,
   };
 }

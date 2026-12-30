@@ -191,6 +191,10 @@ export interface TradeCheckResult {
   replay?: ReplayResult;
   sizing?: Sizing;
   risk?: RiskVerdict;
+  /** Latest price today at check time; `ts` is the start of its 5-minute bar. */
+  last?: { price: number; ts: number };
+  /** What happened between the entry and the check. "live" means neither level was touched. */
+  outcome?: "live" | "stop" | "target";
 }
 
 export type PaperStatus = "open" | "target" | "stop" | "closed" | "void";

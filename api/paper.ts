@@ -4,10 +4,14 @@ import type { PaperTrade, TradeCheckResult } from "../shared/types.js";
 import { requireUser } from "../lib/auth.js";
 import { serviceClient } from "../lib/db.js";
 import { catchError, fail, noStore } from "../lib/http.js";
-import { PAPER_TRADES_PER_DAY, realisedLoss } from "../lib/paper.js";
+import { PAPER_TRADES_PER_DAY } from "../lib/paper.js";
+import { lossSoFar } from "../lib/paperRun.js";
 import { istDate } from "../lib/time.js";
 
 export const config = { maxDuration: 120 };
+
+/** A check older than this can no longer be logged; its price is out of date. */
+const MAX_CHECK_AGE_MS = 10 * 60_000;
 
 function bodyOf(req: VercelRequest): Record<string, unknown> {
   const raw = req.body as unknown;
@@ -56,7 +60,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const { data: checkRow, error: checkError } = await client
       .from("checks")
-      .select("id,user_id,result")
+      .select("id,user_id,result,created_at")
       .eq("id", checkId)
       .eq("user_id", user.id)
       .maybeSingle();
@@ -82,6 +86,16 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       return;
     }
 
+    if (!result.risk?.pass || !result.last || result.outcome !== "live") {
+      fail(res, 400, "That check is blocked, so it cannot be logged");
+      return;
+    }
+    const checkedAt = Date.parse(String((checkRow as { created_at?: string }).created_at));
+    if (!(Date.now() - checkedAt <= MAX_CHECK_AGE_MS)) {
+      fail(res, 400, "That check is more than 10 minutes old. Run it again first");
+      return;
+    }
+
     const { data: existing, error: existingError } = await client
       .from("paper_trades")
       .select("id")
@@ -95,14 +109,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
 
     const { data: trades, error: tradesError } = await client
       .from("paper_trades")
-      .select("pnl,status,trade_date")
+      .select("*")
       .eq("user_id", user.id)
       .eq("trade_date", today);
-    if (tradesError) console.error(tradesError.message);
+    if (tradesError) throw new Error(tradesError.message);
 
     const todays = ((trades as PaperTrade[] | null) ?? []).filter(
       (trade) => trade.trade_date === today,
     );
+    if (todays.some((trade) => trade.symbol === result.symbol)) {
+      fail(res, 409, "That stock is already in today's journal");
+      return;
+    }
     if (todays.length >= PAPER_TRADES_PER_DAY) {
       fail(res, 429, `Paper trades are limited to ${PAPER_TRADES_PER_DAY} a day`);
       return;
@@ -119,10 +137,25 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       (settingsRow as Record<string, unknown> | null)?.max_daily_loss,
       150,
     );
-    if (realisedLoss(todays) >= maxDailyLoss) {
+    const lost = await lossSoFar(todays);
+    if (lost === null) {
+      fail(res, 502, "Could not check today's open trades. Try again");
+      return;
+    }
+    if (lost >= maxDailyLoss) {
       fail(res, 409, "The daily paper loss limit is reached");
       return;
     }
+
+    // Fill at the price seen by the check, not the earlier trigger price, and
+    // keep the money at risk within the size that was approved.
+    const entry = result.last.price;
+    const entryTs = Math.max(result.last.ts, result.entryTs);
+    const approvedRisk = result.sizing.qty * result.plan.riskPerShare;
+    const qty = Math.min(
+      result.sizing.qty,
+      Math.max(1, Math.floor(approvedRisk / (entry - result.plan.stop) + 1e-9)),
+    );
 
     const trade: PaperTrade = {
       id: randomUUID(),
@@ -130,11 +163,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
       check_id: checkId,
       symbol: result.symbol,
       trade_date: tradeDate,
-      entry_ts: new Date(result.entryTs * 1000).toISOString(),
-      entry: result.entry,
+      entry_ts: new Date(entryTs * 1000).toISOString(),
+      entry,
       stop: result.plan.stop,
       target: result.plan.target,
-      qty: result.sizing.qty,
+      qty,
       status: "open",
       exit_price: null,
       pnl: null,

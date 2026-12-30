@@ -82,14 +82,14 @@ export function renderJournal(main: HTMLElement, client: SupabaseClient, userId:
         { class: "tile light" },
         h("h2", null, "Summary"),
         facts([
-          ["Trades", String(summary.total)],
+          ["Realised", h("span", { class: signClass(summary.pnl) }, rupee(summary.pnl))],
+          ["Wins / losses", `${summary.wins} / ${summary.losses}`],
           ["Open", String(summary.open)],
+          ["Trades", String(summary.total)],
           ["Target", String(summary.targets)],
           ["Stop", String(summary.stops)],
           ["Closed", String(summary.closed)],
           ["Void", String(summary.voided)],
-          ["Realised", rupee(summary.pnl)],
-          ["Wins / losses", `${summary.wins} / ${summary.losses}`],
         ]),
       ),
     );

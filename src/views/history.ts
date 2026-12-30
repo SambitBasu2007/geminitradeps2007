@@ -136,15 +136,14 @@ export function renderHistory(
   universe: Universe = "nifty50",
 ): void {
   clear(main);
-  main.append(
-    pageHeadingWithScope(
-      "History",
-      "Saved reports and checks. Older data is deleted automatically.",
-      scopeTabs(universe, (next) => {
-        window.location.hash = scopedHash("history", next);
-      }),
-    ),
+  const heading = pageHeadingWithScope(
+    "History",
+    "Saved reports and checks. Older data is deleted automatically.",
+    scopeTabs(universe, (next) => {
+      window.location.hash = scopedHash("history", next);
+    }),
   );
+  main.append(heading);
 
   const body = h("div");
   main.append(body);
@@ -167,7 +166,7 @@ export function renderHistory(
   };
 
   const draw = (reports: ReportRow[], checks: CheckRow[], retentionDays: number): void => {
-    const lede = main.querySelector(".lede");
+    const lede = heading.querySelector(".lede");
     if (lede) lede.textContent = `Reports and checks from the last ${retentionDays} days. Older data is deleted automatically.`;
     clear(body);
 
@@ -207,13 +206,14 @@ export function renderCheckDetail(
   universe: Universe = "nifty50",
 ): void {
   clear(main);
+  const heading = pageHeading("Stock check", "A saved check from your history.");
   main.append(
     h(
       "p",
       { class: "small back" },
       h("a", { href: `#/history${universe === "nifty500" ? "?u=nifty500" : ""}` }, "Back to history"),
     ),
-    pageHeading("Stock check", "A saved check from your history."),
+    heading,
   );
 
   const body = h("div");
@@ -227,7 +227,7 @@ export function renderCheckDetail(
       const check = await getCheck(client, checkId);
       if (!check) throw new Error("That saved check was not found.");
       clear(body);
-      const lede = main.querySelector(".lede");
+      const lede = heading.querySelector(".lede");
       if (lede) lede.textContent = `Saved ${savedCheckWhen(check.created_at)}.`;
       body.append(checkResultSection(check.result));
       if (check.ai_text) body.append(aiTextBox(check.ai_text));

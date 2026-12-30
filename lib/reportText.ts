@@ -6,7 +6,7 @@ import type {
   Review,
   Universe,
 } from "../shared/types.js";
-import { INDICES } from "./config.js";
+import { INDICES, TOP_N } from "./config.js";
 
 export type ReportKind = "morning" | "evening";
 
@@ -43,7 +43,7 @@ function pickLine(row: RankedStock, index: number): string {
 
 function reviewBlock(review: Review): string[] {
   const lines = ["REVIEW OF THIS MORNING'S TOP 5"];
-  for (const row of review.rows) {
+  for (const row of review.rows.filter((item) => item.morningRank <= TOP_N)) {
     lines.push(
       `${row.symbol}: ${currency(row.symbol)}${money(row.closeThen)} to ` +
         `${currency(row.symbol)}${money(row.closeNow)} (${signedPct(row.changePct)})`,

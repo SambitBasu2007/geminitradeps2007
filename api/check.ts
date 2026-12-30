@@ -193,6 +193,10 @@ export default async function handler(req: VercelRequest, res: VercelResponse): 
     }
 
     const chart = await fetchChart(symbol, { range: "60d", interval: "5m" });
+    if (!chart.ok && /^HTTP 404$|not found|no data/i.test(chart.error)) {
+      fail(res, 404, `No stock found for ${symbol}. Check the spelling.`);
+      return;
+    }
     if (!chart.ok) {
       fail(res, 502, "Yahoo Finance unavailable");
       return;

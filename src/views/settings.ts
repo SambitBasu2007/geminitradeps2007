@@ -24,7 +24,7 @@ import {
 import { invalidateCache } from "../cache.js";
 import { clear, h, on } from "../dom.js";
 import { dateLabel } from "../fmt.js";
-import { errorBox, facts, loading, notice, pageHeading, statusText } from "../ui.js";
+import { errorBox, facts, loading, notice, pageHeading, statusText, tabs } from "../ui.js";
 import {
   DEFAULT_SETTINGS,
   errorMessage,
@@ -152,7 +152,7 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       h(
         "p",
         { class: "small muted" },
-        "Max loss per day blocks new paper trades once it is reached. It does not affect checks.",
+        "Max loss per day blocks new paper trades once stopped-out trades reach it. It does not affect checks.",
       ),
       h("div", { class: "actions" }, saveButton, saved),
     );
@@ -807,14 +807,32 @@ export function renderSettings(main: HTMLElement, client: SupabaseClient, user: 
       h("div", { class: "actions" }, signOut, signOutAll, accountMessage),
     );
 
+    const groups: Record<string, HTMLElement[]> = {
+      trading: [
+        h("section", { class: "tile light" }, h("h2", null, "Account amounts (rupees)"), form),
+        h("section", { class: "tile light" }, h("h2", null, "Trade rules"), tradeForm),
+      ],
+      account: [displaySection, accountSection],
+      app: ownerSection ? [statusSection, ownerSection] : [statusSection],
+    };
+    const show = (id: string): void => {
+      for (const [key, sections] of Object.entries(groups)) {
+        for (const section of sections) section.hidden = key !== id;
+      }
+    };
     body.append(
-      h("section", null, h("h2", null, "Account amounts (rupees)"), form),
-      h("section", { class: "tile light" }, h("h2", null, "Trade rules"), tradeForm),
-      statusSection,
-      displaySection,
+      tabs(
+        [
+          { id: "trading", label: "Trading" },
+          { id: "account", label: "Display and account" },
+          { id: "app", label: "App" },
+        ],
+        "trading",
+        show,
+      ),
+      ...Object.values(groups).flat(),
     );
-    if (ownerSection) body.append(ownerSection);
-    body.append(accountSection);
+    show("trading");
   };
 
   void load();

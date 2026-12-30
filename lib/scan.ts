@@ -14,6 +14,8 @@ export interface ScanOptions {
   budgetMs: number;
   candidates?: number;
   minTradedValue?: number;
+  /** Set for a live rescan so a part-day volume is not scored. */
+  nowMs?: number;
 }
 
 export interface ScanResult {
@@ -34,6 +36,7 @@ async function fullChartScan(o: {
   budgetMs: number;
   minTradedValue: number;
   candidateCount: number;
+  nowMs?: number;
 }): Promise<ScanResult> {
   const charts = await fetchMany(
     o.symbols,
@@ -56,7 +59,7 @@ async function fullChartScan(o: {
       continue;
     }
 
-    const stats = computeStock(chart.data.bars, chart.data.gmtoffset);
+    const stats = computeStock(chart.data.bars, chart.data.gmtoffset, o.nowMs);
     stage1[symbol] = stats;
     if (!stats) continue;
 
@@ -147,7 +150,7 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
         if (chart?.error === "time budget") timedOut = true;
         continue;
       }
-      statsBySymbol[symbols[i]!] = computeStock(chart.data.bars, chart.data.gmtoffset);
+      statsBySymbol[symbols[i]!] = computeStock(chart.data.bars, chart.data.gmtoffset, o.nowMs);
     }
     const ranking = buildRanking(statsBySymbol);
     return {
@@ -173,7 +176,13 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
     (spark.failed.length > 0 || spark.timedOut)
   ) {
     const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
-    return fullChartScan({ symbols, budgetMs: remaining, minTradedValue, candidateCount });
+    return fullChartScan({
+      symbols,
+      budgetMs: remaining,
+      minTradedValue,
+      candidateCount,
+      nowMs: o.nowMs,
+    });
   }
 
   const stage1: Record<string, StockStats | null> = {};
@@ -213,7 +222,13 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
   let candidates = selectCandidates(stage1, eligible, candidateCount);
   if (candidates.length === 0) {
     const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
-    return fullChartScan({ symbols, budgetMs: remaining, minTradedValue, candidateCount });
+    return fullChartScan({
+      symbols,
+      budgetMs: remaining,
+      minTradedValue,
+      candidateCount,
+      nowMs: o.nowMs,
+    });
   }
 
   const remaining = Math.max(5_000, budgetMs - (Date.now() - started));
@@ -234,7 +249,7 @@ export async function scanUniverse(o: ScanOptions): Promise<ScanResult> {
       stage2[symbol] = stage1[symbol] ?? null;
       continue;
     }
-    stage2[symbol] = computeStock(chart.data.bars, chart.data.gmtoffset);
+    stage2[symbol] = computeStock(chart.data.bars, chart.data.gmtoffset, o.nowMs);
   }
 
   const base = buildRanking(stage2);

@@ -78,7 +78,8 @@ describe("tradeCheck on the TSLA 1-day fixture", () => {
     expect(check.sizing!.refusal).toBeNull();
     expect(check.risk!.pass).toBe(true);
     expect(check.risk!.blocks).toEqual([]);
-    expect(check.risk!.warnings).toContain("max daily loss is shown but not enforced in this version");
+    expect(check.outcome).toBe("live");
+    expect(check.last!.price).toBe(364.18);
   });
 
   it("is waiting while the opening range is still forming", async () => {

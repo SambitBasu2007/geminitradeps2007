@@ -2,12 +2,25 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { apiFetch, type CheckResponse, type PaperResponse, type StatusResponse } from "../api.js";
 import { invalidateCache } from "../cache.js";
 import { h, on, clear } from "../dom.js";
-import { price } from "../fmt.js";
-import { errorBox, loading, pageHeading } from "../ui.js";
-import { errorMessage, getSettings, getWatchlist } from "../data.js";
+import { price, shortSymbol } from "../fmt.js";
+import { marketPhase } from "../phase.js";
+import { disclosure, errorBox, loading, pageHeading } from "../ui.js";
+import {
+  errorMessage,
+  getRecentReports,
+  getSettings,
+  getWatchlist,
+  LATEST_REPORTS,
+  latestRanked,
+} from "../data.js";
 import { aiTextBox, checkResultSection } from "./checkResult.js";
 
 const SYMBOL_RE = /^[A-Z0-9.^&-]{1,20}$/;
+
+/** The form adds .NS itself; any other exchange suffix must stay. */
+function typedSymbol(symbol: string): string {
+  return symbol.replace(/\.NS$/i, "");
+}
 
 function checksLeft(count: number): string {
   return `${count} ${count === 1 ? "check" : "checks"} left today.`;
@@ -27,7 +40,12 @@ function select(id: string, options: Array<{ value: string; label: string }>): H
 }
 
 /** One opening-range check plus the optional Gemini explanation. */
-export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: string): void {
+export function renderCheck(
+  main: HTMLElement,
+  client: SupabaseClient,
+  userId: string,
+  prefill = "",
+): void {
   clear(main);
   main.append(
     pageHeading(
@@ -44,12 +62,15 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
     clear(body);
     body.append(loading());
     try {
-      const [status, watchlist, settings] = await Promise.all([
+      const [status, watchlist, settings, reports] = await Promise.all([
         apiFetch<StatusResponse>("/api/status"),
         getWatchlist(client),
         getSettings(client, userId),
+        getRecentReports(client, LATEST_REPORTS).catch(() => []),
       ]);
-      draw(status, watchlist.map((row) => row.symbol), settings);
+      const top = latestRanked(reports)?.ranking?.all.slice(0, status.appSettings.topN) ?? [];
+      const quick = [...new Set([...(settings?.pinned ?? []), ...top.map((row) => row.symbol)])];
+      draw(status, watchlist.map((row) => row.symbol), settings, quick);
     } catch (error) {
       clear(body);
       body.append(errorBox(errorMessage(error), () => void load()));
@@ -60,6 +81,7 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
     status: StatusResponse,
     symbols: string[],
     settings: Awaited<ReturnType<typeof getSettings>>,
+    quick: string[],
   ): void => {
     clear(body);
 
@@ -73,7 +95,7 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
       list: "watchlist-symbols",
       autocomplete: "off",
       required: true,
-      value: "",
+      value: typedSymbol(prefill),
     });
     const stop = select("check-stop", [
       { value: "or-mid", label: "Opening-range midpoint" },
@@ -107,10 +129,17 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
         "div",
         { class: "form-row" },
         field("check-symbol", "Symbol", symbol),
-        field("check-stop", "Stop", stop, true),
-        field("check-target", "Target", target),
-        field("check-replays", "Replays", replays),
         submit,
+      ),
+      disclosure(
+        "Stop, target and replays",
+        h(
+          "div",
+          { class: "form-row" },
+          field("check-stop", "Stop", stop, true),
+          field("check-target", "Target", target),
+          field("check-replays", "Replays", replays),
+        ),
       ),
       formError,
     );
@@ -157,7 +186,8 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
         h(
           "p",
           { class: "small muted" },
-          "Save this entry to the journal. No order is placed. Up to 3 a day, and the daily loss limit applies.",
+          "Logs a practice buy at the price seen by this check. No order is placed. Up to 3 a day, one per stock, " +
+            "within your daily loss limit.",
         ),
         h("div", { class: "actions" }, logButton, logMessage),
       );
@@ -169,16 +199,16 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
       invalidateCache("api:status:");
       setLeft(response.quota.checkLeft);
       clear(result);
-      result.append(checkResultSection(response.result));
-      if (response.result.status === "triggered" && (response.result.sizing?.qty ?? 0) >= 1) {
-        result.append(paperBox(response.checkId));
-      }
+      const loggable = response.result.risk?.pass === true;
+      result.append(
+        checkResultSection(response.result, loggable ? paperBox(response.checkId) : undefined),
+      );
       if (response.aiText) {
         result.append(aiTextBox(response.aiText));
         return;
       }
 
-      const aiSlot = h("div");
+      const aiSlot = h("div", { class: "after" });
       if (response.aiError) aiSlot.append(h("p", { class: "error", role: "alert" }, response.aiError));
       if (!status.appSettings.aiEnabled) {
         aiSlot.append(h("p", { class: "small muted" }, "AI explanations are turned off."));
@@ -267,7 +297,30 @@ export function renderCheck(main: HTMLElement, client: SupabaseClient, userId: s
       void runCheck();
     });
 
-    body.append(form, quota, datalist, result);
+    const quickRow = h("div", { class: "chips" });
+    for (const item of quick) {
+      const chip = h("button", { class: "btn secondary compact", type: "button" }, shortSymbol(item));
+      on(chip, "click", () => {
+        if (submit.disabled) return;
+        symbol.value = typedSymbol(item);
+        void runCheck();
+      });
+      quickRow.append(chip);
+    }
+
+    const phase = marketPhase(Date.now());
+    body.append(
+      h("p", { class: "phase" }, h("strong", null, phase.title), ` ${phase.text}`),
+      form,
+    );
+    if (quick.length > 0) {
+      body.append(
+        h("p", { class: "small muted" }, "Your pins and the latest top picks. One tap runs a check."),
+        quickRow,
+      );
+    }
+    body.append(quota, datalist, result);
+    if (prefill) submit.focus({ preventScroll: true });
   };
 
   void load();

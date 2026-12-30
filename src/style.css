@@ -124,21 +124,21 @@ body {
 h1, h2, h3 { font-family: var(--font-display); }
 h1 {
   margin: 0 0 var(--space-sm);
-  font-size: clamp(1.75rem, 7vw, 3.5rem);
+  font-size: clamp(1.5rem, 4vw, 2rem);
   font-weight: 600;
   line-height: 1.07;
   letter-spacing: -0.28px;
 }
 h2 {
   margin: 0 0 var(--space-md);
-  font-size: clamp(1.5rem, 3vw, 1.75rem);
+  font-size: 1.25rem;
   font-weight: 600;
   line-height: 1.2;
   letter-spacing: -0.374px;
 }
 h3 {
   margin: 0 0 var(--space-sm);
-  font-size: 1.3125rem;
+  font-size: 1.0625rem;
   font-weight: 600;
   line-height: 1.19;
   letter-spacing: 0.231px;
@@ -149,7 +149,7 @@ strong { font-weight: 600; }
 .lede {
   max-width: 720px;
   font-family: var(--font-display);
-  font-size: clamp(1rem, 2.6vw, 1.3125rem);
+  font-size: 1rem;
   font-weight: 400;
   line-height: 1.3;
   letter-spacing: 0.1px;
@@ -181,15 +181,15 @@ main {
 }
 main > header {
   margin-inline: calc(50% - 50vw);
-  padding: var(--space-section) calc(50vw - 50%) var(--space-xl);
+  padding: var(--space-lg) calc(50vw - 50%);
   background: var(--canvas-parchment);
 }
 main > header h1 { margin-bottom: var(--space-sm); }
 main > header .lede { margin-bottom: 0; }
-main > header + * { margin-top: var(--space-xxl); }
+main > header + * { margin-top: var(--space-lg); }
 main > h1 { margin-top: var(--space-section); }
 main > h1 + .lede { margin-bottom: var(--space-xxl); }
-section { margin-top: var(--space-xxl); }
+section { margin-top: var(--space-xl); }
 section:first-child { margin-top: 0; }
 
 /* Global navigation: the only true black in the system. */
@@ -231,7 +231,7 @@ nav a {
   min-height: 44px;
   padding: 0 10px;
   color: var(--body-muted);
-  font-size: 0.75rem;
+  font-size: 0.875rem;
   line-height: 1;
   letter-spacing: -0.12px;
   white-space: nowrap;
@@ -279,6 +279,7 @@ nav a[aria-current='page'] { color: var(--body-on-dark); }
   gap: var(--space-sm) var(--space-lg);
 }
 .page-head-row h1 { margin-bottom: 0; }
+.page-head .lede { margin-top: var(--space-xs); }
 .scope-tabs { margin-bottom: 0; }
 
 /* The two button grammars: a blue pill and its ghost sibling. */
@@ -337,7 +338,7 @@ main form {
   border-radius: var(--r-lg);
 }
 main > form { max-width: 480px; }
-main > header + form { margin-top: var(--space-xxl); }
+main > header + form { margin-top: var(--space-lg); }
 input[aria-invalid='true'] { border-color: var(--down); }
 .field { max-width: 420px; margin-bottom: var(--space-md); }
 main form .field { max-width: none; }
@@ -389,15 +390,14 @@ main form.plain .field { max-width: 420px; }
 .actions .field select { width: auto; min-width: 200px; }
 
 /* Utility cards: 18px corners, one hairline, 24px of air. */
-.box, .stock {
+.box {
   margin: 0 0 var(--space-md);
   padding: var(--space-lg);
   background: var(--canvas);
   border: 1px solid var(--hairline);
   border-radius: var(--r-lg);
 }
-.box > :last-child,
-.stock > :last-child { margin-bottom: 0; }
+.box > :last-child { margin-bottom: 0; }
 .box h3 { margin-bottom: var(--space-sm); }
 
 .tile {
@@ -456,28 +456,12 @@ main form.plain .field { max-width: 420px; }
 .label.block { color: var(--down); }
 .label.wait { color: var(--warn); }
 
-/* Stock cards and list rows. */
-.stock header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--space-xxs) var(--space-md);
-  margin-bottom: var(--space-sm);
-}
+/* List rows. */
 .rank {
   min-width: 1.5em;
   color: var(--ink-muted-48);
   font-size: 0.875rem;
   line-height: 1.43;
-  letter-spacing: -0.224px;
-}
-.score {
-  margin-left: auto;
-  color: var(--ink-muted-80);
-  font-family: var(--font-text);
-  font-size: 0.875rem;
-  font-weight: 600;
-  line-height: 1.29;
   letter-spacing: -0.224px;
 }
 .why {
@@ -549,7 +533,91 @@ main form.plain .field { max-width: 420px; }
 .prewrap + p { margin-top: var(--space-md); }
 .list { margin: var(--space-xxs) 0 var(--space-sm); padding-left: 20px; }
 .list li { margin: var(--space-xxs) 0; }
-select.sort { width: auto; min-width: 200px; }
+
+/* Where the trading day stands, and one line about the report. */
+.phase {
+  margin-bottom: var(--space-md);
+  padding: var(--space-sm) var(--space-md);
+  background: var(--canvas-parchment);
+  border-radius: var(--r-md);
+}
+.run-line {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-xs) var(--space-sm);
+}
+
+/* Compact figures side by side: the indices, and the morning review. */
+.strip {
+  display: grid;
+  grid-template-columns: repeat(5, 1fr);
+  margin: 0 0 var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+.strip > div { min-width: 0; padding: var(--space-sm); }
+.strip > div + div { border-left: 1px solid var(--hairline); }
+.strip dt { color: var(--ink-muted-48); font-size: 0.75rem; font-weight: 600; }
+.strip dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+
+/* Ranked stocks. */
+.stocks { width: 100%; border-collapse: collapse; }
+.stocks th, .stocks td {
+  padding: var(--space-xs);
+  border-bottom: 1px solid var(--hairline);
+  text-align: left;
+  font-weight: 400;
+}
+.stocks .num, .stocks .table-actions { text-align: right; white-space: nowrap; }
+.stocks thead th { color: var(--ink-muted-48); font-size: 0.75rem; font-weight: 600; }
+.stocks thead button {
+  min-height: 36px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-weight: 600;
+  white-space: nowrap;
+  cursor: pointer;
+}
+.stocks thead [aria-sort] { color: var(--ink); }
+.stocks tbody th, .stocks .strong { font-weight: 600; }
+.stocks .why { display: block; margin: 0; font-size: 0.75rem; font-weight: 400; }
+.table-buttons { display: inline-flex; gap: var(--space-xs); }
+.btn.compact { min-height: 36px; padding: 8px 14px; font-size: 0.875rem; }
+.btn.compact[aria-pressed='true'] { background: var(--canvas-parchment); font-weight: 600; }
+.chips { display: flex; flex-wrap: wrap; gap: var(--space-xs); margin-bottom: var(--space-md); }
+.actions input[type='search'] { flex: 1 1 200px; width: auto; }
+
+/* The verdict comes first on a check. */
+.answer { margin-top: var(--space-md); }
+.answer-head {
+  display: flex;
+  align-items: center;
+  gap: var(--space-md);
+  margin-bottom: var(--space-sm);
+}
+.answer-head h2 { margin: 0; font-size: 1.75rem; }
+.answer-head .label { min-height: 32px; padding: 4px 16px; font-size: 1rem; }
+
+.after { margin-top: var(--space-lg); }
+.after .btn { margin-bottom: var(--space-xs); }
+
+/* Detail that stays closed until wanted. */
+.more {
+  margin-top: var(--space-md);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+.more > summary {
+  min-height: 44px;
+  padding: 10px var(--space-md);
+  font-weight: 600;
+  cursor: pointer;
+}
+.more > :not(summary) { margin-left: var(--space-md); margin-right: var(--space-md); }
+.more > :last-child:not(summary) { margin-bottom: var(--space-md); }
+.more > .stocks { width: calc(100% - 2 * var(--space-md)); }
 
 .back { margin: var(--space-lg) 0 0; }
 .back a {
@@ -560,7 +628,7 @@ select.sort { width: auto; min-width: 200px; }
   line-height: 1.43;
   letter-spacing: -0.224px;
 }
-.back + header { padding-top: var(--space-xxl); }
+.back + header { padding-top: var(--space-lg); }
 
 /* Footer: parchment, fine print and nothing else. */
 footer {
@@ -579,15 +647,42 @@ footer p {
 
 @media (max-width: 640px) {
   main { padding-left: var(--space-lg); padding-right: var(--space-lg); }
-  main > header { padding-top: var(--space-xxl); padding-bottom: var(--space-lg); }
-  .box, .stock, .tile, main form { padding: var(--space-md); }
-  .bar-inner { flex-wrap: wrap; gap: 0; }
-  .brand { flex: 1 1 100%; padding-top: 10px; }
-  nav { flex: 1 1 100%; }
-  nav { gap: 0; }
-  nav a { padding: 0 8px; }
-  nav a:first-child { padding-left: 0; }
+  main > header { padding-top: var(--space-md); padding-bottom: var(--space-md); }
+  .box, .tile, main form { padding: var(--space-md); }
+  /* Navigation moves to the bottom edge, within reach of a thumb. */
+  body { padding-bottom: 60px; }
+  nav {
+    position: fixed;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    gap: 0;
+    background: var(--surface-black);
+    border-top: 1px solid var(--surface-tile-2);
+  }
+  nav a {
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 56px;
+    padding: 0 4px;
+    font-size: 0.75rem;
+  }
+  .strip { grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); }
+  .strip > div + div { border-left: 0; }
+  .stocks .wide { display: none; }
+  .stocks th, .stocks td { padding: var(--space-xs) var(--space-xxs); font-size: 0.875rem; }
+  .stocks .why { font-size: 0.75rem; }
+  .table-buttons { flex-direction: column; gap: var(--space-xxs); }
+  .btn.compact { padding: 8px 10px; }
   .actions .field { flex: 1 1 100%; }
   .actions .field select { width: 100%; min-width: 0; }
   .facts { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
+}
+
+/* Small phones: the order already shows the rank, so the names get its room. */
+@media (max-width: 420px) {
+  main { padding-left: var(--space-md); padding-right: var(--space-md); }
+  .stocks th:first-child:not([scope='row']),
+  .stocks td:first-child { display: none; }
+  .stocks tbody th { overflow-wrap: anywhere; }
 }

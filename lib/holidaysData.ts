@@ -1,7 +1,18 @@
 /**
- * NSE trading holidays, one `YYYY-MM-DD` per date.
+ * NSE trading holidays that fall on a weekday, one `YYYY-MM-DD` per date.
  *
- * Left empty on purpose: the owner fills this from NSE's official holiday list.
- * Until then only weekends are detected as non-trading days.
+ * 2027 is from NSE circular NSE/CMTR/78111 (22 December 2026). NSE can add or
+ * move a date by a later circular, so check for changes and update every year.
  */
-export const NSE_HOLIDAYS: string[] = [];
+export const NSE_HOLIDAYS: string[] = [
+  "2027-01-26", // Republic Day
+  "2027-03-10", // Id-Ul-Fitr
+  "2027-03-22", // Holi
+  "2027-03-26", // Good Friday
+  "2027-04-14", // Dr. Baba Saheb Ambedkar Jayanti
+  "2027-04-15", // Shri Ram Navami
+  "2027-04-19", // Shri Mahavir Jayanti
+  "2027-05-17", // Bakri Id
+  "2027-06-16", // Muharram
+  "2027-10-29", // Diwali Laxmi Pujan (evening Muhurat session only)
+];

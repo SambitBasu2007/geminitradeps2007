@@ -1,4 +1,5 @@
 import type { Bar, StockStats } from "../shared/types.js";
+import { IN } from "./config.js";
 import { IST_OFFSET_SEC, localParts } from "./time.js";
 
 /** Round half away from zero. Python's round() is half-even; see the Part 3 notes. */
@@ -51,12 +52,6 @@ export function rsi14(closes: number[]): number | undefined {
 }
 
 /**
- * Summary stats for one symbol from its daily bars (oldest first).
- *
- * `offsetSec` is the market's local offset used for `asOf`; it defaults to IST
- * and callers pass the chart's meta.gmtoffset for other markets.
- */
-/**
  * Summary stats from closing prices only (the Nifty 500 first pass). The maths
  * match computeStock for change, 5-day change, RSI and the SMAs. Volume is
  * absent, `fromHigh20` uses the highest close, and `closeOnly` is set.
@@ -89,7 +84,19 @@ export function computeStockFromCloses(
   return stats;
 }
 
-export function computeStock(bars: Bar[], offsetSec: number = IST_OFFSET_SEC): StockStats | null {
+/**
+ * Summary stats for one symbol from its daily bars (oldest first).
+ *
+ * `offsetSec` is the market's local offset used for `asOf`; it defaults to IST
+ * and callers pass the chart's meta.gmtoffset for other markets. Pass `nowMs`
+ * for a live rescan: while today's session is still running its volume is only
+ * part of a day, so the volume ratio then uses the last completed session.
+ */
+export function computeStock(
+  bars: Bar[],
+  offsetSec: number = IST_OFFSET_SEC,
+  nowMs?: number,
+): StockStats | null {
   const pts: Bar[] = [];
   for (const bar of bars) {
     if (!Number.isFinite(bar.c)) continue;
@@ -119,14 +126,18 @@ export function computeStock(bars: Bar[], offsetSec: number = IST_OFFSET_SEC): S
     const base = pts[pts.length - 6]!;
     if (base.c > 0) {
       stats.chg5Pct = round2((last.c / base.c - 1) * 100);
+      const now = nowMs === undefined ? null : localParts(Math.floor(nowMs / 1000), offsetSec);
+      const running = now !== null && now.date === stats.asOf && now.minutes < IN.closeMin;
+      const end = running ? pts.length - 2 : pts.length - 1;
       const volumes: number[] = [];
-      for (let i = pts.length - 6; i < pts.length - 1; i++) {
+      for (let i = Math.max(0, end - 5); i < end; i++) {
         const v = pts[i]!.v;
         if (v > 0) volumes.push(v);
       }
-      if (volumes.length > 0 && last.v >= 0) {
+      const volume = pts[end]!.v;
+      if (volumes.length > 0 && volume >= 0) {
         const mean = volumes.reduce((a, b) => a + b, 0) / volumes.length;
-        if (mean > 0) stats.volX = round1(last.v / mean);
+        if (mean > 0) stats.volX = round1(volume / mean);
       }
     }
   }

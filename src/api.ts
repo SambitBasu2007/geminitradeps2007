@@ -57,6 +57,14 @@ export async function apiFetch<T>(path: string, init: RequestInit = {}): Promise
       throw new ApiError(serverMessage || `Request failed (${response.status}).`, response.status);
     }
 
+    // A page instead of JSON means the API functions are not being served.
+    if (body === null) {
+      throw new ApiError(
+        "The app's server is not responding. If you are running it locally, use npm run dev:full.",
+        response.status,
+      );
+    }
+
     return body as T;
   };
 
