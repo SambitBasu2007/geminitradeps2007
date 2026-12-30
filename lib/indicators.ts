@@ -80,6 +80,9 @@ export function computeStockFromCloses(
   const stats = computeStock(bars, gmtoffset);
   if (!stats) return null;
   delete stats.volX;
+  delete stats.high;
+  delete stats.low;
+  delete stats.atr14;
   stats.closeOnly = true;
   return stats;
 }
@@ -140,6 +143,18 @@ export function computeStock(
         if (mean > 0) stats.volX = round1(volume / mean);
       }
     }
+  }
+
+  stats.high = round2(Math.max(last.h, last.c));
+  stats.low = round2(Math.min(last.l, last.c));
+  if (pts.length >= 15) {
+    let sum = 0;
+    for (let i = pts.length - 14; i < pts.length; i++) {
+      const bar = pts[i]!;
+      const before = pts[i - 1]!.c;
+      sum += Math.max(bar.h, before) - Math.min(bar.l, before);
+    }
+    stats.atr14 = round2(sum / 14);
   }
 
   if (closes.length >= 15) {

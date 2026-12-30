@@ -9,7 +9,7 @@ import { clear, h, on } from "../dom.js";
 import { shortDate, shortSymbol, timeIst } from "../fmt.js";
 import { pinControl } from "../pinControl.js";
 import { scopedHash } from "../router.js";
-import { nextSort, sortStocks, stockTable, type SortState } from "../stockTable.js";
+import { nextSort, scoreKey, sortStocks, stockTable, type SortState } from "../stockTable.js";
 import {
   disclosure,
   errorBox,
@@ -155,7 +155,6 @@ export function renderWatchlist(
         stockTable(visible, {
           label: "Ranked stocks",
           pins,
-          minScore: status?.appSettings.minScoreHighlight,
           sort,
           onSort: (key) => {
             sort = nextSort(sort, key);
@@ -229,6 +228,7 @@ export function renderWatchlist(
       ),
       actionError,
       pins.message,
+      scoreKey(),
       rowsBox,
     );
 

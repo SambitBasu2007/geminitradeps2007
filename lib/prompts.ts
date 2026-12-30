@@ -18,7 +18,7 @@ const SHARED_RULES =
 
 const MORNING_TASK =
   "Write the MORNING outlook for the Indian market. The market is not open yet; figures are from the last " +
-  "completed session. Sections: 1 Market tone, using the index moves, India VIX direction and the latest US close. " +
+  "completed session. Sections: 1 Market tone, using the index moves, India VIX direction, the latest US close, and breadth and sectors when given. " +
   "2 Top 5 setups, one short line each using the score, reasons and numbers given. " +
   "3 Also worth a look: the next three contenders by name. " +
   "4 What to watch today, only things visible in the data, for example VIX rising or falling, stocks marked " +
@@ -26,7 +26,7 @@ const MORNING_TASK =
   "best score is low.";
 
 const EVENING_TASK =
-  "Write the EVENING summary. Sections: 1 How the day went, using the index moves. " +
+  "Write the EVENING summary. Sections: 1 How the day went, using the index moves, and breadth and sectors when given. " +
   "2 Review of this morning's top 5: how many rose, the average move against Nifty, the best and the worst, " +
   "and say plainly that one day proves nothing. 3 Tomorrow's top 5 by score. 4 Cautions about stale or missing data.";
 
@@ -118,6 +118,18 @@ function nextRows(
     .map((row: RankedStock) => ({ symbol: bareSymbol(row.symbol), score: row.score }));
 }
 
+/** Breadth and the sector extremes, when the report has them. */
+function breadthFields(ranking: Ranking): Record<string, unknown> {
+  const all = ranking.insights;
+  if (!all) return {};
+  const sector = (row: { name: string; avgChgPct: number }) => `${row.name} ${row.avgChgPct}%`;
+  return {
+    breadth: { stocks: all.total, up: all.up, down: all.down, pctAbove20d: all.above20 },
+    strongestSectors: all.sectors.slice(0, 3).map(sector),
+    weakestSectors: all.sectors.slice(-3).reverse().map(sector),
+  };
+}
+
 function weakDayFields(ranking: Ranking): { weakDay: boolean; bestScore: number | null } {
   return { weakDay: ranking.weakDay, bestScore: ranking.bestScore };
 }
@@ -132,7 +144,7 @@ export function compactMorning(
   return JSON.stringify({
     ...scanFields(ranking),
     market: marketRows(market),
-    ...weakDayFields(ranking),
+    ...weakDayFields(ranking), ...breadthFields(ranking),
     top: topRows(ranking, topN),
     next: nextRows(ranking, topN, counts.nextN ?? 15),
   });
@@ -148,7 +160,7 @@ export function compactEvening(
   return JSON.stringify({
     ...scanFields(ranking),
     market: marketRows(market),
-    ...weakDayFields(ranking),
+    ...weakDayFields(ranking), ...breadthFields(ranking),
     top: topRows(ranking, counts.topN ?? 5),
     review,
   });

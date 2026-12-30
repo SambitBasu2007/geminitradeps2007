@@ -9,7 +9,9 @@ import { computeStock } from "./indicators.js";
 import { indexQuote } from "./market.js";
 import { buildPrompt, compactEvening, compactMorning } from "./prompts.js";
 import { settleOpenPaperTrades } from "./paperRun.js";
+import { buildInsights } from "./insights.js";
 import { buildRanking } from "./rank.js";
+import { SECTORS } from "./sectors.js";
 import { scanUniverse } from "./scan.js";
 import { reviewPicks } from "./review.js";
 import { istDate, isWeekend } from "./time.js";
@@ -312,6 +314,9 @@ export async function runReport(kind: ReportKind, opts: RunOptions = {}): Promis
       `Universe mismatch: requested ${universe}, scanned ${ranking.universe}. Nothing was saved.`,
     );
   }
+
+  const insights = buildInsights(stage1, (symbol) => SECTORS[symbol]);
+  if (insights) ranking = { ...ranking, insights };
 
   const hasStockData = ranking.all.length > 0;
   // A run that scored no stock is never Complete or Partial, even when every

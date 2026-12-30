@@ -29,6 +29,11 @@ export interface StockStats {
   sma200?: number;
   fromHigh20?: number;
   asOf: string;
+  /** Range of the last session; absent when only closes were read. */
+  high?: number;
+  low?: number;
+  /** Average true range over 14 sessions, in rupees. */
+  atr14?: number;
   /** True when only closing prices were used (the Nifty 500 first pass). */
   closeOnly?: boolean;
 }
@@ -41,6 +46,41 @@ export interface RankedStock {
   why: string[];
 }
 
+export interface Mover {
+  symbol: string;
+  /** Day change in percent, or the RSI in the oversold list. */
+  value: number;
+}
+
+export interface SectorMove {
+  name: string;
+  count: number;
+  up: number;
+  avgChgPct: number;
+}
+
+/** What the whole scanned universe did, not just the ranked stocks. */
+export interface MarketInsights {
+  asOf: string;
+  total: number;
+  up: number;
+  down: number;
+  avgChgPct: number;
+  /** Share of stocks above each average, 0-100; null without enough history. */
+  above20: number | null;
+  above50: number | null;
+  above200: number | null;
+  /** Stocks within 1% of their 20-day high. */
+  nearHigh: number;
+  overbought: number;
+  oversold: number;
+  gainers: Mover[];
+  losers: Mover[];
+  oversoldList: Mover[];
+  /** Strongest first. */
+  sectors: SectorMove[];
+}
+
 export interface Ranking {
   all: RankedStock[];
   unavailable: string[];
@@ -49,6 +89,8 @@ export interface Ranking {
   bestScore: number | null;
   /** Set for a two-stage Nifty 500 scan. */
   universe?: Universe;
+  /** Figures for the whole universe; absent on reports saved before this existed. */
+  insights?: MarketInsights;
   /** Symbols requested in the scan. */
   universeSize?: number;
   /** Symbols checked in full in Stage 2. */
@@ -65,6 +107,9 @@ export interface IndexQuote {
   close: number;
   chgPct: number;
   asOf: string;
+  /** Range of the last session; absent on older reports. */
+  high?: number;
+  low?: number;
 }
 
 export interface ReviewRow {

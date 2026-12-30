@@ -581,7 +581,22 @@ main form.plain .field { max-width: 420px; }
   cursor: pointer;
 }
 .stocks thead [aria-sort] { color: var(--ink); }
-.stocks tbody th, .stocks .strong { font-weight: 600; }
+.stocks tbody th { font-weight: 600; }
+/* Score bands, from strong to weak. */
+.score {
+  display: inline-block;
+  min-width: 40px;
+  padding: 3px 8px;
+  border-radius: var(--r-sm);
+  font-weight: 600;
+  text-align: center;
+}
+.score.high { background: var(--up); color: var(--canvas); }
+.score.good { background: color-mix(in srgb, var(--up) 18%, var(--canvas)); color: var(--up); }
+.score.mid { background: color-mix(in srgb, var(--warn) 18%, var(--canvas)); color: var(--warn); }
+.score.low { background: color-mix(in srgb, var(--down) 16%, var(--canvas)); color: var(--down); }
+.stocks + p, .cards + p { margin-top: var(--space-sm); }
+.score-key { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-xs); }
 .stocks .why { display: block; margin: 0; font-size: 0.75rem; font-weight: 400; }
 .table-buttons { display: inline-flex; gap: var(--space-xs); }
 .btn.compact { min-height: 36px; padding: 8px 14px; font-size: 0.875rem; }
@@ -678,6 +693,24 @@ footer p {
   .actions .field select { width: 100%; min-width: 0; }
   .facts { grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); }
 }
+
+/* Next-session analysis: short lists side by side. */
+.cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: var(--space-md); }
+.card { padding: var(--space-md); border: 1px solid var(--hairline); border-radius: var(--r-md); }
+.card h3 { margin-bottom: var(--space-xs); }
+.card p { margin-bottom: var(--space-xs); }
+.card > :last-child { margin-bottom: 0; }
+.card .big { font-size: 1.25rem; font-weight: 600; }
+.pairs { margin: 0; padding: 0; list-style: none; }
+.pairs li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-xs);
+  min-height: 36px;
+  border-bottom: 1px solid var(--divider-soft);
+}
+.pairs li:last-child { border-bottom: 0; }
 
 /* Small phones: the order already shows the rank, so the names get its room. */
 @media (max-width: 420px) {

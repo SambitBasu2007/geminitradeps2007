@@ -20,5 +20,7 @@ export function indexQuote(
     close: round2(last.c),
     chgPct: round2((last.c / prev.c - 1) * 100),
     asOf: localParts(last.t, offsetSec).date,
+    high: round2(Math.max(last.h, last.c)),
+    low: round2(Math.min(last.l, last.c)),
   };
 }

@@ -9,7 +9,8 @@ import { marketPhase, reportOverdue } from "../phase.js";
 import { pinControl, type PinControl } from "../pinControl.js";
 import { scopedHash } from "../router.js";
 import { illiquidLine, scanLine } from "../scanLine.js";
-import { stockTable } from "../stockTable.js";
+import { scoreKey, stockTable } from "../stockTable.js";
+import { outlookSections } from "./outlook.js";
 import {
   disclosure,
   errorBox,
@@ -25,8 +26,10 @@ import {
   getRecentReports,
   getReport,
   getSettings,
+  getEveningRecords,
   LATEST_REPORTS,
   latestByKind,
+  type EveningRecord,
   type ReportRow,
   type SettingsRow,
 } from "../data.js";
@@ -39,6 +42,8 @@ interface TodayOptions {
 }
 
 interface ReportContext {
+  /** Past evenings for the track record; empty when they could not be read. */
+  evenings: EveningRecord[];
   view: AppSettings;
   /** Pin buttons for one drawing of the report. */
   pins: (onChange: () => void) => PinControl;
@@ -119,7 +124,6 @@ function paintPins(
   section: HTMLElement,
   ranking: Ranking,
   pins: PinControl,
-  view: AppSettings,
 ): void {
   clear(section);
   section.append(h("h2", null, "My pins"));
@@ -130,7 +134,7 @@ function paintPins(
   }
   const rows = pinned.flatMap((symbol) => ranking.all.find((item) => item.symbol === symbol) ?? []);
   if (rows.length > 0) {
-    section.append(stockTable(rows, { label: "My pins", pins, minScore: view.minScoreHighlight }));
+    section.append(stockTable(rows, { label: "My pins", pins }));
   }
   const missing = pinned.filter((symbol) => !rows.some((row) => row.symbol === symbol));
   if (missing.length > 0) {
@@ -256,7 +260,7 @@ function drawReport(
 
   const ranking = report.ranking ?? EMPTY_RANKING;
   const pinsBox = h("section");
-  const pins = context.pins(() => paintPins(pinsBox, ranking, pins, view));
+  const pins = context.pins(() => paintPins(pinsBox, ranking, pins));
 
   const top = h(
     "section",
@@ -279,31 +283,35 @@ function drawReport(
   top.append(
     best.length === 0
       ? h("p", { class: "muted" }, "No stocks were ranked.")
-      : stockTable(best, { label: `Top ${view.topN}`, pins, minScore: view.minScoreHighlight }),
+      : stockTable(best, { label: `Top ${view.topN}`, pins }),
+    scoreKey(),
     pins.message,
   );
 
   panel.append(marketStrip(report.market), top);
   if (report.kind === "evening" && report.review) panel.append(reviewSection(report.review));
-  paintPins(pinsBox, ranking, pins, view);
+  paintPins(pinsBox, ranking, pins);
   panel.append(pinsBox, aiSection(report));
 
   const next = ranking.all.slice(view.topN, view.topN + view.nextN);
   if (next.length > 0) {
     panel.append(
-      disclosure(
-        `Next ${next.length} contenders`,
-        stockTable(next, { label: "Next contenders", pins, minScore: view.minScoreHighlight }),
+      h(
+        "section",
+        null,
+        h("h2", null, `Next ${next.length} contenders`),
+        stockTable(next, { label: "Next contenders", pins }),
       ),
     );
   }
+  panel.append(...outlookSections(report, ranking, view.topN, context.evenings));
   const details = scanDetails(report, ranking);
   if (details) panel.append(details);
   panel.append(
     h(
       "p",
       { class: "small muted" },
-      `Scores under ${view.minScoreHighlight} are grey. US index figures are the previous US close.`,
+      "US index figures are the previous US close.",
     ),
     copyAction(report, universe),
   );
@@ -408,10 +416,15 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
 
   // Kept here so pins changed on one tab are still right on the other.
   let pinned: string[] = [];
-  const contextFor = (saved: SettingsRow | null, view: AppSettings): ReportContext => {
+  const contextFor = (
+    saved: SettingsRow | null,
+    view: AppSettings,
+    evenings: EveningRecord[] = [],
+  ): ReportContext => {
     pinned = saved?.pinned ?? [];
     return {
       view,
+      evenings,
       pins: (onChange) => {
         const control = pinControl(client, options.userId, pinned, () => {
           pinned = control.list();
@@ -448,8 +461,14 @@ export function renderToday(main: HTMLElement, client: SupabaseClient, options: 
             drawReport(body, report, contextFor(saved, view), reportUniverse);
           },
         )
-      : Promise.all([getRecentReports(client, LATEST_REPORTS, universe), settings, statusView]).then(
-          ([reports, saved, view]) => drawPair(body, reports, contextFor(saved, view), universe),
+      : Promise.all([
+          getRecentReports(client, LATEST_REPORTS, universe),
+          settings,
+          statusView,
+          getEveningRecords(client, universe).catch(() => []),
+        ]).then(
+          ([reports, saved, view, evenings]) =>
+            drawPair(body, reports, contextFor(saved, view, evenings), universe),
         );
 
     request.catch((error: unknown) => {

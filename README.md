@@ -297,7 +297,8 @@ words such as Complete, Partial, Skipped, Failed, PASS and BLOCK.
 
 Today puts the useful parts first: where the trading day stands, the indices,
 the top picks, the review of the morning's picks (evening only), pins and the
-AI outlook. Contenders and scan details are in closed sections below. Every
+AI outlook. The contenders follow as an open list, then next-session analysis
+(`lib/outlook.ts`, `lib/insights.ts`). Scan details stay in a closed section. Every
 listed stock has a Check link and a Pin button.
 
 A check blocks an entry when the stop or target has already been touched since

@@ -78,6 +78,35 @@ export function symbolsFromCsv(text) {
   return { symbols, rejected };
 }
 
+/** Symbol to NSE industry, for the sector figures. */
+export function sectorsFromCsv(text) {
+  const rows = parseCsv(text);
+  const header = (rows[0] ?? []).map((cell) => cell.trim().toLowerCase());
+  const symbolAt = header.indexOf("symbol");
+  const industryAt = header.indexOf("industry");
+  if (symbolAt < 0 || industryAt < 0) return {};
+
+  const sectors = {};
+  for (const row of rows.slice(1)) {
+    const symbol = (row[symbolAt] ?? "").trim().toUpperCase();
+    const industry = (row[industryAt] ?? "").trim();
+    if (SYMBOL_RE.test(symbol) && industry) sectors[`${symbol}.NS`] ??= industry;
+  }
+  return sectors;
+}
+
+function sectorList(sectors) {
+  const body = Object.entries(sectors)
+    .map(([symbol, name]) => `  ${JSON.stringify(symbol)}: ${JSON.stringify(name)},`)
+    .join("\n");
+  return (
+    "// GENERATED FILE. Do not edit by hand.\n" +
+    "// Source: the Industry column of data/ind_nifty500list.csv.\n" +
+    "// Regenerate with: npm run list:500\n" +
+    `export const SECTORS: Readonly<Record<string, string>> = {\n${body}\n};\n`
+  );
+}
+
 function seedSql(symbols) {
   const values = symbols
     .map((symbol, index) => `  ('nifty500', '${symbol}', ${index + 1})`)
@@ -124,7 +153,8 @@ function main() {
   mkdirSync(join(ROOT, "lib"), { recursive: true });
   writeFileSync(join(ROOT, "supabase", "nifty500_seed.sql"), seedSql(symbols));
   writeFileSync(join(ROOT, "lib", "nifty500List.ts"), tsList(symbols));
-  console.log("Wrote supabase/nifty500_seed.sql and lib/nifty500List.ts");
+  writeFileSync(join(ROOT, "lib", "sectors.ts"), sectorList(sectorsFromCsv(text)));
+  console.log("Wrote supabase/nifty500_seed.sql, lib/nifty500List.ts and lib/sectors.ts");
 }
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {

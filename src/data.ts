@@ -99,6 +99,26 @@ export function getRecentReports(
   });
 }
 
+/** The few evening fields the track record needs, without the full rankings. */
+export type EveningRecord = Pick<ReportRow, "run_date" | "status" | "market" | "review">;
+
+export function getEveningRecords(
+  client: SupabaseClient,
+  universe: Universe,
+): Promise<EveningRecord[]> {
+  return cached(`reports:evenings:${universe}`, 5 * 60_000, async () => {
+    const { data, error } = await client
+      .from("reports")
+      .select("run_date,status,market,review")
+      .eq("universe", universe)
+      .eq("kind", "evening")
+      .order("run_date", { ascending: false })
+      .limit(60);
+    if (error) fail(error);
+    return (data ?? []) as EveningRecord[];
+  });
+}
+
 /** One report by id, or null when it no longer exists. */
 export function getReport(client: SupabaseClient, id: string): Promise<ReportRow | null> {
   return cached(`reports:one:${id}`, 2 * 60_000, async () => {

@@ -30,6 +30,28 @@ const COLUMNS: readonly Column[] = [
   { key: "score", label: "Score" },
 ];
 
+/** Colour band for a score; the number is always shown as well. */
+export function scoreBand(score: number): "high" | "good" | "mid" | "low" {
+  if (score >= 70) return "high";
+  if (score >= 60) return "good";
+  if (score >= 50) return "mid";
+  return "low";
+}
+
+/** The key to the score colours. */
+export function scoreKey(): HTMLElement {
+  const key = h("p", { class: "small muted score-key" }, "Score:");
+  for (const [score, text] of [
+    [70, "70 and up"],
+    [60, "60 to 69"],
+    [50, "50 to 59"],
+    [0, "under 50"],
+  ] as const) {
+    key.append(h("span", { class: `score ${scoreBand(score)}` }, text));
+  }
+  return key;
+}
+
 function valueOf(row: RankedStock, key: SortKey): number | string | undefined {
   switch (key) {
     case "symbol":
@@ -77,8 +99,6 @@ export function nextSort(current: SortState, key: SortKey): SortState {
 interface TableOptions {
   label: string;
   pins?: PinControl;
-  /** Scores under this value are shown in grey. */
-  minScore?: number;
   sort?: SortState;
   onSort?: (key: SortKey) => void;
 }
@@ -89,7 +109,7 @@ function optional(value: number | undefined, format: (n: number) => string): str
 
 /** Ranked stocks as aligned columns, each with a Check link and a Pin button. */
 export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElement {
-  const { pins, minScore, sort, onSort } = options;
+  const { pins, sort, onSort } = options;
   const head = h("tr");
   for (const column of COLUMNS) {
     const cell = h("th", {
@@ -117,7 +137,6 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
   const body = h("tbody");
   for (const row of rows) {
     const { stats } = row;
-    const weak = minScore !== undefined && row.score < minScore;
     body.append(
       h(
         "tr",
@@ -138,7 +157,11 @@ export function stockTable(rows: RankedStock[], options: TableOptions): HTMLElem
         ),
         h("td", { class: "num wide" }, optional(stats.rsi, (n) => n.toFixed(1))),
         h("td", { class: "num wide" }, optional(stats.volX, (n) => `${n.toFixed(1)}x`)),
-        h("td", { class: `num ${weak ? "muted" : "strong"}` }, row.score),
+        h(
+          "td",
+          { class: "num" },
+          h("span", { class: `score ${scoreBand(row.score)}` }, row.score),
+        ),
         h(
           "td",
           { class: "table-actions" },
